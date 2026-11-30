@@ -54,6 +54,7 @@ spec:
           resources:
             # Roughly 8 KiB of heap per block, times GBMS_CACHE_MAX_BRAINS loaded brains, plus
             # GBMS_STORE_MAX_READ_HANDLES open handles per working-store brain being browsed.
+            # When GBMS_EMBEDDINGS_MODE=local, add the model size and encoding working memory.
             requests: { cpu: 500m, memory: 1Gi }
             limits: { memory: 4Gi }
           securityContext:

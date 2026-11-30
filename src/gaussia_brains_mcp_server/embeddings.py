@@ -1,11 +1,13 @@
-"""Embeddings over an OpenAI-compatible ``/v1/embeddings`` endpoint.
+"""Embeddings backend selection.
 
-Replaces core's ``alquimia.core._get_embeddings`` (a LangChain connector built
-from Alquimia's YAML config). Anything speaking the OpenAI embeddings API
-works: vLLM, TEI, Ollama, LiteLLM, OpenAI itself.
+The vector index needs one vector per document, synchronously. Two backends are
+provided:
 
-The index engines call this synchronously -- ``Index.search`` and
-``Index.build`` are synchronous in the SDK -- so the client is a blocking one.
+* ``OpenAICompatibleEmbeddings`` -- any OpenAI-compatible ``/v1/embeddings``
+  endpoint (vLLM, TEI, Ollama, LiteLLM, OpenAI itself).
+* ``LocalEmbeddings`` -- a sentence-transformers model loaded in-process.
+
+Which one is built is decided by ``GBMS_EMBEDDINGS_MODE``.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 from loguru import logger
 
-from gaussia_brains_mcp_server.config import Settings
+from gaussia_brains_mcp_server.config import EmbeddingsMode, Settings
 
 
 class Embeddings(Protocol):
@@ -173,6 +175,7 @@ def _cache_key(settings: Settings) -> tuple[object, ...]:
         else None
     )
     return (
+        settings.embeddings_mode,
         settings.embeddings_url,
         settings.embeddings_model,
         settings.effective_embeddings_model_tag(),
@@ -182,7 +185,54 @@ def _cache_key(settings: Settings) -> tuple[object, ...]:
         settings.embeddings_max_retries,
         settings.embeddings_backoff_seconds,
         settings.embeddings_backoff_max_seconds,
+        settings.embeddings_device,
+        settings.embeddings_cache_dir,
+        settings.embeddings_local_threads,
+        settings.embeddings_trust_remote_code,
     )
+
+
+def _get_openai_embeddings(settings: Settings, tag: str) -> Embeddings:
+    """Build the OpenAI-compatible client from *settings*."""
+    api_key = (
+        settings.embeddings_api_key.get_secret_value()
+        if settings.embeddings_api_key
+        else None
+    )
+    client: Embeddings = OpenAICompatibleEmbeddings(
+        settings.embeddings_url or "",
+        settings.embeddings_model or "",
+        model_tag=tag,
+        api_key=api_key,
+        timeout=settings.embeddings_timeout_seconds,
+        batch_size=settings.embeddings_batch_size,
+        max_retries=settings.embeddings_max_retries,
+        backoff=settings.embeddings_backoff_seconds,
+        backoff_max=settings.embeddings_backoff_max_seconds,
+    )
+    logger.info("Embeddings: {} via {}", tag, redact_url(settings.embeddings_url or ""))
+    return client
+
+
+def _get_local_embeddings(settings: Settings, tag: str) -> Embeddings:
+    """Build the local sentence-transformers client from *settings*."""
+    from gaussia_brains_mcp_server.embeddings_local import LocalEmbeddings
+
+    cache_dir: str | None = settings.embeddings_cache_dir
+    threads: int | None = settings.embeddings_local_threads
+    client: Embeddings = LocalEmbeddings(
+        settings.embeddings_model or "",
+        model_tag=tag,
+        device=settings.embeddings_device,
+        cache_dir=cache_dir,
+        trust_remote_code=settings.embeddings_trust_remote_code,
+        threads=threads,
+        batch_size=settings.embeddings_batch_size,
+    )
+    if settings.embeddings_warm_up:
+        client.embed_documents(["warm-up"])
+    logger.info("Embeddings: {} loaded locally (device={})", tag, settings.embeddings_device)
+    return client
 
 
 def get_embeddings(settings: Settings) -> Embeddings | None:
@@ -194,26 +244,10 @@ def get_embeddings(settings: Settings) -> Embeddings | None:
             return _cached[1]
         client: Embeddings | None = None
         tag = settings.effective_embeddings_model_tag()
-        if settings.embeddings_url and settings.embeddings_model and tag:
-            api_key = (
-                settings.embeddings_api_key.get_secret_value()
-                if settings.embeddings_api_key
-                else None
-            )
-            client = OpenAICompatibleEmbeddings(
-                settings.embeddings_url,
-                settings.embeddings_model,
-                model_tag=tag,
-                api_key=api_key,
-                timeout=settings.embeddings_timeout_seconds,
-                batch_size=settings.embeddings_batch_size,
-                max_retries=settings.embeddings_max_retries,
-                backoff=settings.embeddings_backoff_seconds,
-                backoff_max=settings.embeddings_backoff_max_seconds,
-            )
-            logger.info(
-                "Embeddings: {} via {}", tag, redact_url(settings.embeddings_url)
-            )
+        if settings.embeddings_mode is EmbeddingsMode.LOCAL and tag:
+            client = _get_local_embeddings(settings, tag)
+        elif settings.embeddings_url and settings.embeddings_model and tag:
+            client = _get_openai_embeddings(settings, tag)
         _cached = (key, client)
         return client
 

@@ -39,8 +39,26 @@ RUN case "${TARGETARCH}" in \
 COPY pyproject.toml ./
 COPY src ./src
 
+# Optional in-process embeddings support. When LOCAL_EMBEDDINGS=true the image
+# includes sentence-transformers + torch and can pre-download model weights.
+ARG LOCAL_EMBEDDINGS=false
+ARG EMBEDDINGS_MODEL=sentence-transformers/all-MiniLM-L6-v2
+
 # Install the package and its dependencies into the system interpreter.
-RUN uv pip install --system --no-cache .
+RUN if [ "$LOCAL_EMBEDDINGS" = "true" ]; then \
+      uv pip install --system --no-cache ".[local-embeddings]"; \
+    else \
+      uv pip install --system --no-cache .; \
+    fi
+
+# Pre-download the configured local model so the container starts without
+# reaching Hugging Face at runtime. The weights live at /models and are
+# copied into the runner image below. The directory is always created so the
+# COPY below succeeds even when LOCAL_EMBEDDINGS=false.
+RUN mkdir -p /models
+RUN if [ "$LOCAL_EMBEDDINGS" = "true" ]; then \
+      python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('${EMBEDDINGS_MODEL}', cache_folder='/models')"; \
+    fi
 
 # ---------------------------------------------------------------------------
 FROM python:3.13-slim-bookworm AS runner
@@ -57,13 +75,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Upgrade the bundled pip to a secure version.
 RUN pip install --no-cache-dir --upgrade pip==26.3
 
-# Copy ORAS and the installed Python environment from the builder.
+# Copy ORAS, the installed Python environment and any pre-cached local model
+# weights from the builder.
 COPY --from=builder /usr/local/bin/oras /usr/local/bin/oras
 COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
 COPY --from=builder /usr/local/bin/gaussia-brains-mcp-server /usr/local/bin/
+COPY --from=builder /models /models
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    SENTENCE_TRANSFORMERS_HOME=/models
 
 EXPOSE 8000
 

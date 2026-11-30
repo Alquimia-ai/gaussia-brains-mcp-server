@@ -14,7 +14,7 @@ Implemented and tested:
 - Per-brain MCP over Streamable HTTP (`/mcp/<brain-ref>`).
 - REST discovery and management endpoints (`/v1/brains`).
 - The full brain lifecycle over REST: working store per brain, evidence, commits, browse, history, branches, push/pull, converge, import, jobs (see [the lifecycle API](#lifecycle-api)).
-- Search engines ported from core (hash map, BM25 with accent folding, B+ tree, graph, vector via an OpenAI-compatible embeddings endpoint; bitmap is ported but, as in core, not registered), shared by MCP and REST.
+- Search engines ported from core (hash map, BM25 with accent folding, B+ tree, graph, vector via an OpenAI-compatible embeddings endpoint or an in-process sentence-transformers model; bitmap is ported but, as in core, not registered), shared by MCP and REST.
 - Configurable short brain references such as `brains/my-brain:latest`.
 - OCI registry client (`oras`), brain cache, and namespace-index publishing.
 - Optional cosign signature verification (`GBMS_SIGNATURE_POLICY=off|warn|required`).
@@ -78,10 +78,16 @@ GBMS_JOBS_MAX_RETAINED=500
 # On shutdown, seconds jobs past their point of no return get to finish
 GBMS_SHUTDOWN_GRACE_SECONDS=25
 
-# Semantic search (optional): any OpenAI-compatible /v1/embeddings endpoint
+# Semantic search (optional). Choose one:
+# OpenAI-compatible /v1/embeddings endpoint:
 GBMS_EMBEDDINGS_URL=http://localhost:8001/v1
 GBMS_EMBEDDINGS_MODEL=text-embedding-3-small
 # GBMS_EMBEDDINGS_MODEL_TAG=openai/text-embedding-3-small   # must match published vector layers
+# Or an in-process sentence-transformers model:
+# GBMS_EMBEDDINGS_MODE=local
+# GBMS_EMBEDDINGS_MODEL=sentence-transformers/all-MiniLM-L6-v2
+# GBMS_EMBEDDINGS_DEVICE=auto
+# GBMS_EMBEDDINGS_CACHE_DIR=/models
 
 # Signing and governance are deferred: new brains are ungoverned, unsigned
 # snapshots are served with a warning, governed brains are read-only.

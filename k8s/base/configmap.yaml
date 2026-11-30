@@ -27,10 +27,16 @@ data:
   GBMS_BRAIN_ACCESS: owners
   # Seconds jobs past their point of no return get on shutdown (< terminationGracePeriodSeconds).
   GBMS_SHUTDOWN_GRACE_SECONDS: "25"
-  # Semantic search: an OpenAI-compatible /v1/embeddings endpoint. Unset = structural indices only.
+  # Semantic search. Unset = structural indices only.
+  # OpenAI-compatible service (vLLM, TEI, Ollama, LiteLLM, OpenAI):
   # GBMS_EMBEDDINGS_URL: http://vllm-embeddings.ai.svc.cluster.local:8000/v1
   # GBMS_EMBEDDINGS_MODEL: text-embedding-3-small
   # GBMS_EMBEDDINGS_MODEL_TAG: openai/text-embedding-3-small
+  # In-process local model (requires an image built with LOCAL_EMBEDDINGS=true):
+  # GBMS_EMBEDDINGS_MODE: local
+  # GBMS_EMBEDDINGS_MODEL: sentence-transformers/all-MiniLM-L6-v2
+  # GBMS_EMBEDDINGS_DEVICE: auto
+  # GBMS_EMBEDDINGS_CACHE_DIR: /models
   # OAuth resource server: the audience tokens are issued for, and the issuers trusted.
   # Writer and read replicas share one GBMS_AUTH_RESOURCE: they are one logical resource.
   GBMS_AUTH_ENABLED: "true"

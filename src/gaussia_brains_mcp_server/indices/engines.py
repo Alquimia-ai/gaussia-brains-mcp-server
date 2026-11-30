@@ -586,7 +586,7 @@ class VectorIndex(AbstractIndex, TravellingIndex):
         if inspect.isawaitable(vecs):
             # An async connector would otherwise leak an un-awaited coroutine and
             # fail much later, inside zip() or on qvec_list[0].
-            vecs.close()
+            vecs.close()  # type: ignore[attr-defined]
             logger.warning(
                 "VectorIndex: the configured embeddings provider is async; "
                 "embed_documents must be callable synchronously here."
@@ -880,11 +880,11 @@ class BitmapIndex(AbstractIndex):
                 ]
             if "$or" in query:
                 parts = query["$or"]
-                matches: set[BlockId] = set()
+                union: set[BlockId] = set()
                 for p in parts:
-                    matches |= self._sets.get(str(p), set())
+                    union |= self._sets.get(str(p), set())
                 return [
-                    (bid, 1.0) for bid in sorted(matches, key=lambda b: b.hex)[:limit]
+                    (bid, 1.0) for bid in sorted(union, key=lambda b: b.hex)[:limit]
                 ]
             # Single key/value
             for _k, v in query.items():

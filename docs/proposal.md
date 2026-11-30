@@ -362,10 +362,11 @@ Renaming the annotation keys to a vendor-neutral prefix is §14 Q3.
 
 ## 9. Search quality
 
-pyboltzmann ships no indices. **Core's index engines are ported** (`indices/`: hash map, B+ tree, BM25 inverted with accent folding, vector, graph, and the hybrid RRF planner; bitmap is ported but, as in core, not registered) behind `IndexProvider`, and every brain -- read cache and working store alike -- is opened with them. MCP `brain_search` and REST `POST .../search` run the same function (`search.py`). Query embeddings come from an OpenAI-compatible `/v1/embeddings` endpoint:
-- settings: `GBMS_EMBEDDINGS_URL`, `GBMS_EMBEDDINGS_MODEL`, `GBMS_EMBEDDINGS_API_KEY`, and `GBMS_EMBEDDINGS_MODEL_TAG` (the `provider/model` tag travelling vector layers are compared against; default `openai/<model>`);
-- served by vLLM, TEI, Ollama, LiteLLM or OpenAI;
-- without one, search runs on the structural indices and reports `narrowing.semantic=false`.
+pyboltzmann ships no indices. **Core's index engines are ported** (`indices/`: hash map, B+ tree, BM25 inverted with accent folding, vector, graph, and the hybrid RRF planner; bitmap is ported but, as in core, not registered) behind `IndexProvider`, and every brain -- read cache and working store alike -- is opened with them. MCP `brain_search` and REST `POST .../search` run the same function (`search.py`). Query embeddings come from either an OpenAI-compatible `/v1/embeddings` endpoint or a sentence-transformers model loaded in-process:
+- `GBMS_EMBEDDINGS_MODE` chooses `openai` or `local`;
+- OpenAI mode settings: `GBMS_EMBEDDINGS_URL`, `GBMS_EMBEDDINGS_MODEL`, `GBMS_EMBEDDINGS_API_KEY`, and `GBMS_EMBEDDINGS_MODEL_TAG` (the `provider/model` tag travelling vector layers are compared against; default `openai/<model>`);
+- Local mode settings: `GBMS_EMBEDDINGS_MODEL` (the sentence-transformers model name), `GBMS_EMBEDDINGS_DEVICE`, `GBMS_EMBEDDINGS_CACHE_DIR`, `GBMS_EMBEDDINGS_LOCAL_THREADS`, `GBMS_EMBEDDINGS_TRUST_REMOTE_CODE`, and `GBMS_EMBEDDINGS_WARM_UP`; the default model tag is `sentence-transformers/<model>`;
+- without a configured embeddings backend, search runs on the structural indices and reports `narrowing.semantic=false`.
 
 Scoring, tokenization and tie-breaking are unchanged from core, so the same brain and query give the same top-k.
 
@@ -399,7 +400,13 @@ Scoring, tokenization and tie-breaking are unchanged from core, so the same brai
 | `GBMS_STORE_MAX_EVIDENCE_BYTES` / `GBMS_STORE_MAX_IMPORT_BYTES` | 50 MiB / 2 GiB | Upload limits |
 | `GBMS_JOBS_MAX_RETAINED` | `500` | Finished jobs kept for `GET /v1/jobs/{id}` |
 | `GBMS_ACTOR_CLAIM` / `GBMS_ACTOR_NAMESPACE` | `email` / issuer host | Who a write is attributed to |
-| `GBMS_EMBEDDINGS_URL` / `_MODEL` / `_API_KEY` / `_MODEL_TAG` | — | Semantic search |
+| `GBMS_EMBEDDINGS_URL` / `_MODEL` / `_API_KEY` / `_MODEL_TAG` | — | Semantic search via an OpenAI-compatible API |
+| `GBMS_EMBEDDINGS_MODE` | `openai` | `openai` · `local` |
+| `GBMS_EMBEDDINGS_DEVICE` | `auto` | Device for local embeddings: `cpu` · `cuda` · `mps` · `auto` |
+| `GBMS_EMBEDDINGS_CACHE_DIR` | — | Directory for cached local model weights |
+| `GBMS_EMBEDDINGS_LOCAL_THREADS` | — | Torch/OpenMP intra-op threads for local embeddings |
+| `GBMS_EMBEDDINGS_TRUST_REMOTE_CODE` | `false` | Allow custom model code when loading a local model |
+| `GBMS_EMBEDDINGS_WARM_UP` | `true` | Encode a dummy sentence at startup to avoid cold latency |
 
 ---
 
