@@ -308,7 +308,7 @@ class BrainHandle:
                 snapshot=state.snapshot if is_current else ref.snapshot,
                 current=is_current,
                 published=origin.snapshot
-                if self._origin_is_own(origin, name)
+                if origin is not None and self._origin_is_own(origin, name)
                 else None,
             )
         return Heads(current, state.snapshot, branches, state.origin)

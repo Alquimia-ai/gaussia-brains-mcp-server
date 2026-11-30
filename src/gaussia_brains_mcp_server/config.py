@@ -48,6 +48,13 @@ class SignaturePolicy(StrEnum):
     REQUIRED = "required"
 
 
+class EmbeddingsMode(StrEnum):
+    """Where vector embeddings come from."""
+
+    OPENAI = "openai"
+    LOCAL = "local"
+
+
 class ClaimMapping(BaseModel):
     """Where an issuer puts the claims this service authorizes on.
 
@@ -274,6 +281,20 @@ class Settings(BaseSettings):
     embeddings_max_retries: int = Field(default=3, ge=0, le=10)
     embeddings_backoff_seconds: float = Field(default=0.5, ge=0)
     embeddings_backoff_max_seconds: float = Field(default=8.0, ge=0)
+    #: Backend for vector embeddings: ``openai`` (an OpenAI-compatible HTTP
+    #: endpoint) or ``local`` (a sentence-transformers model loaded in-process).
+    embeddings_mode: EmbeddingsMode = EmbeddingsMode.OPENAI
+    #: Device for local embeddings: ``auto`` lets sentence-transformers pick.
+    embeddings_device: Literal["cpu", "cuda", "mps", "auto"] = "auto"
+    #: Directory for cached model weights. Unset uses the library default.
+    embeddings_cache_dir: str | None = None
+    #: Torch/OpenMP intra-op threads for local embeddings. Unset leaves the
+    #: library default.
+    embeddings_local_threads: int | None = Field(default=None, ge=1)
+    #: Allow custom model code when loading a local model. Off by default.
+    embeddings_trust_remote_code: bool = False
+    #: Encode a dummy sentence at startup so the first real query is not slow.
+    embeddings_warm_up: bool = True
     #: Characters of a block's text that are indexed.
     index_max_chars: int = Field(default=1_000_000, ge=1)
     #: Characters of a block's named content read for search and display.
@@ -284,9 +305,23 @@ class Settings(BaseSettings):
             return None
         if self.embeddings_model_tag:
             return self.embeddings_model_tag
+        if self.embeddings_mode is EmbeddingsMode.LOCAL:
+            model = self.embeddings_model
+            prefix = "sentence-transformers/"
+            if model.startswith(prefix):
+                return model
+            return f"{prefix}{model}"
         if "/" in self.embeddings_model:
             return self.embeddings_model
         return f"openai/{self.embeddings_model}"
+
+    @model_validator(mode="after")
+    def _local_embeddings_has_model(self) -> Settings:
+        if self.embeddings_mode is EmbeddingsMode.LOCAL and not self.embeddings_model:
+            raise ValueError(
+                "GBMS_EMBEDDINGS_MODE=local requires GBMS_EMBEDDINGS_MODEL"
+            )
+        return self
 
     # ── Snapshot authorship verification (pyboltzmann) ───────────────────
     #: ``warn``, not ``refuse``: brains this service creates are ungoverned

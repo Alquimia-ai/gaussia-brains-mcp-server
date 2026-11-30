@@ -724,7 +724,7 @@ def _too_large(limit: int) -> LifecycleError:
     )
 
 
-async def _limited_stream(request: Request, limit: int) -> AsyncGenerator[bytes, None]:
+async def _limited_stream(request: Request, limit: int) -> AsyncGenerator[bytes]:
     """The request body, refused (413) as soon as it passes *limit* bytes."""
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > limit:

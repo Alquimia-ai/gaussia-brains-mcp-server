@@ -18,9 +18,11 @@
 #   IMAGE_TAG       - image tag (defaults to short git SHA, or latest with --build)
 #
 # Optional:
-#   NAMESPACE       - defaults to alquimia-platform
-#   EKS_CLUSTER     - cluster name; if set, the script runs 'aws eks update-kubeconfig'
-#   SKIP_ROLLOUT    - set to any value to skip waiting for pods
+#   NAMESPACE         - defaults to alquimia-platform
+#   EKS_CLUSTER       - cluster name; if set, the script runs 'aws eks update-kubeconfig'
+#   SKIP_ROLLOUT      - set to any value to skip waiting for pods
+#   LOCAL_EMBEDDINGS  - set to "true" to build with the [local-embeddings] extra
+#   EMBEDDINGS_MODEL  - local model to pre-cache when LOCAL_EMBEDDINGS=true
 
 set -euo pipefail
 
@@ -36,6 +38,8 @@ IMAGE_TAG="${IMAGE_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo latest)
 SKIP_ROLLOUT="${SKIP_ROLLOUT:-}"
 
 BUILD=false
+LOCAL_EMBEDDINGS="${LOCAL_EMBEDDINGS:-false}"
+EMBEDDINGS_MODEL="${EMBEDDINGS_MODEL:-sentence-transformers/all-MiniLM-L6-v2}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,6 +47,14 @@ while [[ $# -gt 0 ]]; do
       BUILD=true
       IMAGE_TAG="${IMAGE_TAG:-latest}"
       shift
+      ;;
+    --local-embeddings)
+      LOCAL_EMBEDDINGS=true
+      shift
+      ;;
+    --embeddings-model)
+      EMBEDDINGS_MODEL="$2"
+      shift 2
       ;;
     --tag)
       IMAGE_TAG="$2"
@@ -134,7 +146,13 @@ if "$BUILD"; then
     | docker login --username AWS --password-stdin "${IMAGE_REPO%/*}"
 
   echo "==> Building image $FULL_IMAGE"
-  docker build --platform linux/amd64 -t "$FULL_IMAGE" "$REPO_ROOT"
+  BUILD_ARGS=()
+  if [[ "$LOCAL_EMBEDDINGS" == "true" ]]; then
+    BUILD_ARGS+=(--build-arg LOCAL_EMBEDDINGS=true)
+    BUILD_ARGS+=(--build-arg EMBEDDINGS_MODEL="$EMBEDDINGS_MODEL")
+    echo "    with LOCAL_EMBEDDINGS=true, EMBEDDINGS_MODEL=$EMBEDDINGS_MODEL"
+  fi
+  docker build --platform linux/amd64 -t "$FULL_IMAGE" "${BUILD_ARGS[@]}" "$REPO_ROOT"
 
   echo "==> Pushing image $FULL_IMAGE"
   docker push "$FULL_IMAGE"
@@ -200,10 +218,13 @@ echo "   kubectl -n $NAMESPACE create secret generic gaussia-brains-mcp-server \
 echo "     --from-literal=GBMS_REGISTRY_USERNAME=<username> \\"
 echo "     --from-literal=GBMS_REGISTRY_PASSWORD=<password>"
 echo ""
-echo "2. Embeddings API key (only if GBMS_EMBEDDINGS_URL is set in the ConfigMap):"
+echo "2. Embeddings API key (only if GBMS_EMBEDDINGS_MODE=openai is set in the ConfigMap):"
 echo ""
 echo "   kubectl -n $NAMESPACE patch secret gaussia-brains-mcp-server --type merge -p \\"
 echo "     '{\"stringData\":{\"GBMS_EMBEDDINGS_API_KEY\":\"<key>\"}}'"
+echo ""
+echo "   For GBMS_EMBEDDINGS_MODE=local, make sure the image was built with"
+echo "   LOCAL_EMBEDDINGS=true (and EMBEDDINGS_MODEL pre-cached) instead."
 echo ""
 echo "3. Auth issuers (REQUIRED unless GBMS_ALLOW_INSECURE_DEV=true). Edit the"
 echo "   ConfigMap to set GBMS_AUTH_ISSUERS, e.g.:"
