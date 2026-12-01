@@ -56,7 +56,9 @@ def service(tmp_path: Path) -> LifecycleService:
 @pytest.fixture
 def actor():
     principal = Principal(
-        subject="ana", issuer=ISSUER, claims={"email": "ana@example.com"}
+        subject="ana",
+        issuer=ISSUER,
+        claims={"email": "ana@example.com", "email_verified": True},
     )
     return actor_for(principal, Settings())
 

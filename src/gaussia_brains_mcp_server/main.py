@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,11 @@ from gaussia_brains_mcp_server.lifecycle.errors import LifecycleError
 from gaussia_brains_mcp_server.lifecycle.jobs import JobRunner
 from gaussia_brains_mcp_server.lifecycle.service import LifecycleService
 from gaussia_brains_mcp_server.lifecycle.workstore import WorkingStore
-from gaussia_brains_mcp_server.mcp_server import BrainMcpAsgiApp, create_brain_server
+from gaussia_brains_mcp_server.mcp_server import (
+    BrainMcpAsgiApp,
+    McpAuthGate,
+    create_brain_server,
+)
 from gaussia_brains_mcp_server.store import set_index_provider
 
 
@@ -118,6 +123,19 @@ class McpDispatchApp:
     def __init__(self, fastapi_app: FastAPI) -> None:
         self.fastapi_app = fastapi_app
 
+    def _gate(self) -> McpAuthGate:
+        # Built per request (it is three attributes): the verifier and
+        # settings live on app.state and are replaced on each lifespan.
+        state = self.fastapi_app.state
+        settings: Settings = state.settings
+        return McpAuthGate(
+            state.token_verifier.verify,
+            resource_metadata_url(settings.auth_resource)
+            if settings.auth_enabled
+            else None,
+            dev_mode=not settings.auth_enabled and settings.allow_insecure_dev,
+        )
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await _send_json(send, 404, {"detail": "Not found"})
@@ -132,6 +150,14 @@ class McpDispatchApp:
             await _send_json(send, 404, {"detail": "Brain reference required"})
             return
 
+        # Authenticate before parsing the reference or creating anything for
+        # it: the reference is the caller's to choose, so per-brain state made
+        # first would let an anonymous client grow this replica with made-up
+        # names.
+        gate = self._gate()
+        if not await gate.authenticate(scope, receive, send):
+            return
+
         try:
             reference, tag = _parse_brain_ref(brain_ref, settings)
         except ValueError as exc:
@@ -144,32 +170,31 @@ class McpDispatchApp:
             return
 
         key = f"{reference}:{tag}"
-        apps: dict[str, BrainMcpAsgiApp] = self.fastapi_app.state.mcp_apps
+        apps: OrderedDict[str, BrainMcpAsgiApp] = self.fastapi_app.state.mcp_apps
         app_obj = apps.get(key)
 
         if app_obj is None:
             async with self.fastapi_app.state.mcp_apps_lock:
                 app_obj = apps.get(key)
                 if app_obj is None:
-                    dev_mode = not settings.auth_enabled and settings.allow_insecure_dev
-                    metadata_url = (
-                        resource_metadata_url(settings.auth_resource)
-                        if settings.auth_enabled
-                        else None
-                    )
                     app_obj = BrainMcpAsgiApp(
                         reference=reference,
                         tag=tag,
                         settings=settings,
                         cache=self.fastapi_app.state.brain_cache,
                         verify_token=self.fastapi_app.state.token_verifier.verify,
-                        resource_metadata_url=metadata_url,
+                        resource_metadata_url=gate.resource_metadata_url,
                         json_response=False,
                         stateless=False,
-                        dev_mode=dev_mode,
+                        dev_mode=gate.dev_mode,
                     )
                     await app_obj.start(self.fastapi_app.state.mcp_task_group)
                     apps[key] = app_obj
+                    while len(apps) > settings.mcp_max_brains:
+                        evicted_key, evicted = apps.popitem(last=False)
+                        logger.info("Stopping idle MCP brain {}", evicted_key)
+                        evicted.stop()
+        apps.move_to_end(key)
 
         await app_obj(scope, receive, send)
 
@@ -184,7 +209,7 @@ async def lifespan(app: FastAPI) -> Any:
     app.state.token_verifier = TokenVerifier(settings)
     install_engines(settings)
     app.state.brain_cache = BrainCache(settings)
-    app.state.mcp_apps = {}  # type: ignore[misc]
+    app.state.mcp_apps = OrderedDict()  # type: ignore[misc]
     app.state.mcp_apps_lock = asyncio.Lock()
     # Job records persist on the writer's volume; a read replica keeps none.
     jobs = JobRunner(
@@ -218,6 +243,9 @@ async def lifespan(app: FastAPI) -> Any:
                 # return, give the rest the grace period (decision: jobs
                 # survive a restart as records).
                 await jobs.aclose(settings.shutdown_grace_seconds)
+                # The per-brain MCP managers run until cancelled; without
+                # this the task group would wait on them forever.
+                tg.cancel_scope.cancel()
     finally:
         await jobs.aclose()
 

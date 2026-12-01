@@ -9,7 +9,8 @@ recorded beside the actor, never instead of it.
 pyboltzmann hashes the actor id into every provenance record and refuses ids
 that are not an address (``ana@example.com``) or a namespaced name
 (``sso.example.com/2f6c...``), lowercase. The token's address claim is used
-when it is one; otherwise ``<namespace>/<sub>``.
+when it is one and the token says ``email_verified: true`` (unless
+``GBMS_ACTOR_REQUIRE_VERIFIED_EMAIL=false``); otherwise ``<namespace>/<sub>``.
 """
 
 from __future__ import annotations
@@ -50,6 +51,13 @@ def actor_for(principal: Principal, settings: Settings) -> Actor:
     claims = principal.claims or {}
     name = claims.get("name") or claims.get("preferred_username")
     address = claim_at(claims, settings.actor_claim)
+    if (
+        settings.actor_require_verified_email
+        and claims.get("email_verified") is not True
+    ):
+        # An address the IdP has not verified is whatever the user typed in;
+        # owners are matched on the actor id, so it must not become one.
+        address = None
     if isinstance(address, str) and is_actor_id(address.strip().lower()):
         return Actor(
             id=address.strip().lower(),

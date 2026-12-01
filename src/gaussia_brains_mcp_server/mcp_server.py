@@ -342,6 +342,11 @@ async def start_brain_manager(
     await task_group.start(_run_manager, manager)
 
 
+#: ASGI scope key holding the :class:`Principal` once a request is authenticated.
+#: Only this process writes ASGI scope keys, so a client cannot forge it.
+AUTHENTICATED_SCOPE_KEY = "gbms.principal"
+
+
 class _AuthCredentials:
     def __init__(self, scopes: list[str]) -> None:
         self.scopes = scopes
@@ -366,52 +371,39 @@ async def _send_json(
     await send({"type": "http.response.body", "body": payload})
 
 
-class BrainMcpAsgiApp:
-    """ASGI app that authenticates and then dispatches to a brain session manager."""
+class McpAuthGate:
+    """Authenticates an MCP HTTP request and attaches the caller to its scope.
+
+    Shared by the ``/mcp`` dispatcher, which runs it before creating any
+    per-brain state, and by :class:`BrainMcpAsgiApp`, which runs it again
+    only when the dispatcher did not (a request already carrying
+    :data:`AUTHENTICATED_SCOPE_KEY` is not re-verified).
+    """
 
     def __init__(
         self,
-        reference: str,
-        tag: str,
-        settings: Settings,
-        cache: BrainCache,
         verify_token: Callable[[str], Awaitable[Principal]],
         resource_metadata_url: str | None = None,
         *,
-        json_response: bool = False,
-        stateless: bool = False,
         dev_mode: bool = False,
     ) -> None:
-        self.manager = create_brain_session_manager(
-            reference,
-            tag,
-            settings,
-            cache=cache,
-            json_response=json_response,
-            stateless=stateless,
-        )
         self.verify_token = verify_token
         self.resource_metadata_url = resource_metadata_url
         self.dev_mode = dev_mode
 
-    async def start(self, task_group: Any) -> None:
-        await start_brain_manager(task_group, self.manager)
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.manager.handle_request(scope, receive, send)
-            return
-
+    async def authenticate(self, scope: Scope, receive: Receive, send: Send) -> bool:
+        """Verify the bearer token; on failure send the 401/403 and return ``False``."""
         if self.dev_mode:
             self._inject_dev_user(scope)
-            await self.manager.handle_request(scope, receive, send)
-            return
+            return True
+        if scope.get(AUTHENTICATED_SCOPE_KEY) is not None:
+            return True
 
         request = Request(scope, receive)
         auth_header = request.headers.get("authorization", "")
         if not auth_header.lower().startswith("bearer "):
             await self._send_challenge(send, "invalid_token", "Missing bearer token")
-            return
+            return False
 
         token = auth_header[7:]
         try:
@@ -419,11 +411,11 @@ class BrainMcpAsgiApp:
         except Exception as exc:
             info = describe_brain_error(exc)
             await self._send_challenge(send, "invalid_token", info.message)
-            return
+            return False
 
         if not principal.has_scope(READ):
             await self._send_scope_error(send)
-            return
+            return False
 
         # Inject an SDK-compatible authenticated user so session ownership works.
         access_token = AccessToken(
@@ -435,7 +427,8 @@ class BrainMcpAsgiApp:
         )
         scope["user"] = AuthenticatedUser(access_token)
         scope["auth"] = _AuthCredentials(list(principal.scopes))
-        await self.manager.handle_request(scope, receive, send)
+        scope[AUTHENTICATED_SCOPE_KEY] = principal
+        return True
 
     def _inject_dev_user(self, scope: Scope) -> None:
         access_token = AccessToken(
@@ -480,3 +473,54 @@ class BrainMcpAsgiApp:
             },
             headers=[(b"www-authenticate", ("Bearer " + ", ".join(parts)).encode())],
         )
+
+
+class BrainMcpAsgiApp:
+    """ASGI app that authenticates and then dispatches to a brain session manager."""
+
+    def __init__(
+        self,
+        reference: str,
+        tag: str,
+        settings: Settings,
+        cache: BrainCache,
+        verify_token: Callable[[str], Awaitable[Principal]],
+        resource_metadata_url: str | None = None,
+        *,
+        json_response: bool = False,
+        stateless: bool = False,
+        dev_mode: bool = False,
+    ) -> None:
+        self.manager = create_brain_session_manager(
+            reference,
+            tag,
+            settings,
+            cache=cache,
+            json_response=json_response,
+            stateless=stateless,
+        )
+        self.gate = McpAuthGate(verify_token, resource_metadata_url, dev_mode=dev_mode)
+        self._cancel = anyio.CancelScope()
+
+    async def start(self, task_group: Any) -> None:
+        cancel = self._cancel
+
+        async def _run(
+            *, task_status: TaskStatus[None] = anyio.TASK_STATUS_IGNORED
+        ) -> None:
+            with cancel:
+                await _run_manager(self.manager, task_status=task_status)
+
+        await task_group.start(_run)
+
+    def stop(self) -> None:
+        """Shut this brain's session manager down (its open sessions end)."""
+        self._cancel.cancel()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.manager.handle_request(scope, receive, send)
+            return
+        if not await self.gate.authenticate(scope, receive, send):
+            return
+        await self.manager.handle_request(scope, receive, send)

@@ -148,6 +148,10 @@ class TokenVerifier:
                 f"token validation failed: {type(exc).__name__}"
             ) from exc
 
+        for name, expected in issuer.required_claims.items():
+            if payload.get(name) != expected:
+                raise InvalidTokenError(f"token claim {name!r} must be {expected!r}")
+
         return self._principal(payload, issuer)
 
     def _principal(self, payload: dict[str, Any], issuer: TrustedIssuer) -> Principal:

@@ -75,6 +75,8 @@ GBMS_STORE_ROOT=/var/lib/gbms/brains
 # Writes are attributed to the token's human: this claim if it is an address,
 # else <GBMS_ACTOR_NAMESPACE or issuer host>/<sub>
 GBMS_ACTOR_CLAIM=email
+# ...used only when the token says email_verified=true (owners are matched on it)
+GBMS_ACTOR_REQUIRE_VERIFIED_EMAIL=true
 # Who may write a held brain: owners (its creator + the writers it lists, or a
 # brains:admin token; the default) | open (any brains:write holder)
 GBMS_BRAIN_ACCESS=owners
@@ -102,15 +104,29 @@ GBMS_SIGNATURE_POLICY=off
 # GBMS_TRUSTED_SIGNERS='[{"issuer": "https://token.actions.githubusercontent.com",
 #                         "subject_regex": "https://github\\.com/acme/knowledge/.+"}]'
 
-# Who may call (OAuth 2.0 resource server, any OIDC issuer)
+# Who may call (OAuth 2.0 resource server)
 GBMS_AUTH_RESOURCE=https://brains.example.com
-GBMS_AUTH_ISSUERS='[{"issuer": "https://sso.example.com/realms/acme",
-                     "claims": {"roles": ["realm_access.roles"]},
-                     "role_scopes": {"brain-reader": ["brains:read"],
-                                     "brain-catalog": ["brains:catalog"],
-                                     "brain-publisher": ["brains:publish"],
+# Public origin for the MCP links the catalog returns (else taken from the Host header)
+GBMS_PUBLIC_BASE_URL=https://brains.example.com
+# MCP brains with a live session manager per replica (least recently used one stopped past it)
+GBMS_MCP_MAX_BRAINS=64
+
+# Trusted issuers: any OIDC issuer, no provider-specific code. The platform Keycloak,
+# validated the way alquimia-runtime validates it (see k8s/base/configmap.yaml):
+#   audiences        a dedicated audience; Keycloak's realm-wide `account` is refused
+#   required_claims  {"typ": "Bearer"}: Keycloak access tokens only, never ID tokens
+#   claims.scopes    []: ignore the `scope` claim (client scopes are not permissions)
+#   claims.roles     realm roles + roles of the allow-listed client only
+GBMS_AUTH_ISSUERS='[{"issuer": "https://auth.alquimia.ai/realms/production",
+                     "audiences": ["alquimia-brains"],
+                     "required_claims": {"typ": "Bearer"},
+                     "claims": {"scopes": [],
+                                "roles": ["realm_access.roles", "resource_access.alquimia-brains.roles"]},
+                     "role_scopes": {"platform-admin": ["brains:admin", "brains:publish", "brains:write", "brains:catalog", "brains:read"],
+                                     "brain-admin": ["brains:admin", "brains:publish", "brains:write", "brains:catalog", "brains:read"],
+                                     "brain-publisher": ["brains:publish", "brains:catalog", "brains:read"],
                                      "brain-writer": ["brains:write", "brains:catalog", "brains:read"],
-                                     "brain-admin": ["brains:admin", "brains:write", "brains:catalog", "brains:read"]}}]'
+                                     "brain-reader": ["brains:read", "brains:catalog"]}}]'
 ```
 
 | Scope | Grants |
