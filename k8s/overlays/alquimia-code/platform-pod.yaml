@@ -1,0 +1,43 @@
+# Platform plumbing for both Deployments: Docker Hub pull secret, registry credentials file,
+# and a CA bundle that trusts the in-cluster oras-registry certificate.
+# The credentials file is a dockerconfigjson Secret, created out of band, holding one entry per
+# registry (oras-registry: the platform user; registry.alquimia.ai: the brains robot account).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ignored
+spec:
+  template:
+    spec:
+      imagePullSecrets:
+        - name: alquimia-dockerhub-pull
+      initContainers:
+        - name: trust-registry-ca
+          image: gaussia-brains-mcp-server
+          command: ["/bin/sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /etc/alquimia/registry-ca/ca.crt > /trust/ca-bundle.crt"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: registry-ca, mountPath: /etc/alquimia/registry-ca, readOnly: true }
+            - { name: trust-bundle, mountPath: /trust }
+      containers:
+        - name: server
+          env:
+            - { name: SSL_CERT_FILE, value: /trust/ca-bundle.crt }
+            - { name: REQUESTS_CA_BUNDLE, value: /trust/ca-bundle.crt }
+          volumeMounts:
+            - { name: registry-config, mountPath: /var/docker-config, readOnly: true }
+            - { name: trust-bundle, mountPath: /trust, readOnly: true }
+      volumes:
+        - name: registry-config
+          secret:
+            secretName: gaussia-brains-mcp-server-registries
+            defaultMode: 0444
+            items: [{ key: .dockerconfigjson, path: config.json }]
+        - name: registry-ca
+          secret:
+            secretName: oras-registry-tls
+            items: [{ key: ca.crt, path: ca.crt }]
+        - { name: trust-bundle, emptyDir: {} }

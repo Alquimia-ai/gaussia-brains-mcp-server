@@ -90,3 +90,35 @@ jobs:
           severity-cutoff: critical
           only-fixed: true
           output-format: table
+
+      # Variant with in-process embeddings: sentence-transformers + CPU-only torch and the
+      # default model pre-cached at /models (GBMS_EMBEDDINGS_MODE=local). Tagged <tag>-local-cpu,
+      # e.g. latest-local-cpu, so a push to main never replaces it with the slim image.
+      - name: Build and push local-embeddings image
+        id: build-local
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          push: true
+          no-cache: true
+          sbom: true
+          provenance: mode=max
+          platforms: ${{ vars.BUILD_PLATFORM }}
+          build-args: |
+            LOCAL_EMBEDDINGS=true
+          tags: ${{ vars.IMAGE_REGISTRY }}/alquimiaai/gaussia-brains-mcp-server:${{ env.TAGS }}-local-cpu
+
+      - name: Sign local-embeddings image with cosign
+        env:
+          IMAGE_NAME: ${{ vars.IMAGE_REGISTRY }}/alquimiaai/gaussia-brains-mcp-server
+          IMAGE_DIGEST: ${{ steps.build-local.outputs.digest }}
+        run: cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"
+
+      - name: Scan local-embeddings image with Grype
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439  # v7.4.2
+        with:
+          image: ${{ vars.IMAGE_REGISTRY }}/alquimiaai/gaussia-brains-mcp-server@${{ steps.build-local.outputs.digest }}
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table

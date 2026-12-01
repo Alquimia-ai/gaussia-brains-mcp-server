@@ -44,8 +44,14 @@ COPY src ./src
 ARG LOCAL_EMBEDDINGS=false
 ARG EMBEDDINGS_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 
+# PyTorch wheel index for local embeddings. The default CPU-only index avoids pulling
+# several GB of CUDA libraries; set it to e.g. https://download.pytorch.org/whl/cu124
+# for GPU nodes.
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+
 # Install the package and its dependencies into the system interpreter.
 RUN if [ "$LOCAL_EMBEDDINGS" = "true" ]; then \
+      uv pip install --system --no-cache --index-url "${TORCH_INDEX_URL}" "torch>=2.4,<3" && \
       uv pip install --system --no-cache ".[local-embeddings]"; \
     else \
       uv pip install --system --no-cache .; \

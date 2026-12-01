@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gaussia-brains-mcp-server
+data:
+  GBMS_HOST: 0.0.0.0
+  GBMS_MCP_TRANSPORT: streamable-http
+  # Two registries, as in Studio: the in-cluster oras registry (platform default; TLS with a
+  # private CA trusted via the trust-registry-ca init container) and the external Harbor
+  # (EXTERNAL_REGISTRY_URL). Short refs (brains/x) expand to the platform default.
+  GBMS_CATALOG_NAMESPACES: '["oras-registry.alquimia-platform.svc.cluster.local:5000/brains", "registry.alquimia.ai/brains"]'
+  GBMS_ALLOWED_SOURCES: '["oras-registry.alquimia-platform.svc.cluster.local:5000/brains", "registry.alquimia.ai/brains"]'
+  GBMS_REGISTRY_DEFAULT: oras-registry.alquimia-platform.svc.cluster.local:5000
+  # Per-host credentials for both registries (Secret gaussia-brains-mcp-server-registries).
+  GBMS_REGISTRY_CONFIG: /var/docker-config/config.json
+  GBMS_ORAS_INSECURE: "false"
+  GBMS_ORAS_PLAIN_HTTP: "false"
+  GBMS_ORAS_TIMEOUT_SECONDS: "120"
+  GBMS_CACHE_TTL_SECONDS: "300"
+  GBMS_CATALOG_CONCURRENCY: "8"
+  GBMS_CATALOG_INDEX_TTL_SECONDS: "10"
+  GBMS_VERIFY_UNSIGNED: permit
+  # Dev cluster: auth off, as before.
+  GBMS_AUTH_ENABLED: "false"
+  GBMS_ALLOW_INSECURE_DEV: "true"
+  GBMS_AUTH_RESOURCE: http://gaussia-brains-mcp-server.alquimia-platform.svc.cluster.local:8000
+  # In-process embeddings; weights are baked into the image, so never reach Hugging Face.
+  GBMS_EMBEDDINGS_MODE: local
+  GBMS_EMBEDDINGS_MODEL: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  GBMS_EMBEDDINGS_DEVICE: cpu
+  GBMS_EMBEDDINGS_CACHE_DIR: /models
+  HF_HUB_OFFLINE: "1"
+  TRANSFORMERS_OFFLINE: "1"

@@ -1,0 +1,34 @@
+# Overlay for the alquimia-code EKS cluster (us-west-2), namespace alquimia-platform.
+# Matches the platform's setup: Docker Hub image + pull secret, the in-cluster oras-registry
+# (TLS with a private CA), auth off (dev), and in-process embeddings.
+#   kubectl apply -k k8s/overlays/alquimia-code
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: alquimia-platform
+
+resources:
+  - ../../base
+
+# Built with LOCAL_EMBEDDINGS=true and CPU-only torch; the model is baked in at /models.
+# The base already rewrites the image to registry.example.com/..., so match that name too
+# (the init container added here still uses the bare name).
+images:
+  - name: registry.example.com/gaussia-brains-mcp-server
+    newName: docker.io/alquimiaai/gaussia-brains-mcp-server
+    digest: sha256:f4e0cd45a194706a809729bb9286b7b452966fdfa2352f0c5ddfbccd78f97902  # latest-local-cpu / c3fa9e3-local-cpu
+  - name: gaussia-brains-mcp-server
+    newName: docker.io/alquimiaai/gaussia-brains-mcp-server
+    digest: sha256:f4e0cd45a194706a809729bb9286b7b452966fdfa2352f0c5ddfbccd78f97902  # latest-local-cpu / c3fa9e3-local-cpu
+
+patches:
+  - path: configmap.yaml
+  - path: networkpolicy.yaml
+  - path: platform-pod.yaml
+    target: { kind: Deployment, name: gaussia-brains-mcp-server }
+  - path: platform-pod.yaml
+    target: { kind: Deployment, name: gaussia-brains-mcp-server-read }
+  - path: drop-secret-env.yaml
+    target: { kind: Deployment, name: gaussia-brains-mcp-server }
+  - path: drop-secret-env.yaml
+    target: { kind: Deployment, name: gaussia-brains-mcp-server-read }

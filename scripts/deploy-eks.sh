@@ -215,7 +215,12 @@ namespace: $NAMESPACE
 resources:
   - base
 
+# k8s/base already rewrites the image to registry.example.com/gaussia-brains-mcp-server, so
+# the bare name alone never matches: override the rewritten name too.
 images:
+  - name: registry.example.com/gaussia-brains-mcp-server
+    newName: ${IMAGE_REPO}
+    newTag: "${IMAGE_TAG}"
   - name: gaussia-brains-mcp-server
     newName: ${IMAGE_REPO}
     newTag: "${IMAGE_TAG}"${PATCHES_FRAGMENT}
