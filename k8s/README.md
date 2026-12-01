@@ -9,9 +9,9 @@ kubectl -n brains apply -k k8s/base            # or reference k8s/base from an o
 ```
 
 Override in an overlay: the image (`images:` in kustomization), `GBMS_*` values in
-`configmap.yaml`, the PVC size/storage class and, **required**, the auth issuer list:
-`GBMS_AUTH_ISSUERS: '[]'` in the base is a placeholder, and with auth enabled and no issuer the
-server refuses to start (unless `GBMS_ALLOW_INSECURE_DEV=true`). Registry credentials (with push
+`configmap.yaml`, the PVC size/storage class and, **required**, the public URL
+(`GBMS_AUTH_RESOURCE`, `GBMS_PUBLIC_BASE_URL`). The base trusts the platform Keycloak (see
+[Auth](#auth)); other issuers can be added in `GBMS_AUTH_ISSUERS`. Registry credentials (with push
 rights), an embeddings API key and the cosign key path, when needed, go in the
 `gaussia-brains-mcp-server` Secret (see `secret.example.yaml`); it is optional. A cosign public key
 goes in a second optional Secret, `gaussia-brains-mcp-server-cosign` (key `cosign.pub`), which both
@@ -95,13 +95,26 @@ one endpoint per brain. Brains are connected through Studio's Brains flow instea
 
 ## Auth
 
-`GBMS_AUTH_ENABLED=true` (the default here) validates OIDC access tokens. In the platform bundle
-the issuer is Keycloak: give the client an audience mapper for `GBMS_AUTH_RESOURCE`, and map realm
-roles to scopes in `GBMS_AUTH_ISSUERS` (`role_scopes`). Ledger users need `brain-writer` →
-`brains:write` (plus `brains:catalog`/`brains:read` to browse and search); writes are attributed
-to the token's `email` (`GBMS_ACTOR_CLAIM`). With `GBMS_BRAIN_ACCESS=owners` (the default) a
-user writes only the brains they created or were made a writer of; map an operator role to
-`brains:admin` to write any brain, grant access and see every job. Agents need `brains:read`.
+`GBMS_AUTH_ENABLED=true` (the default here) validates OIDC access tokens. The base trusts the
+platform Keycloak (`https://auth.alquimia.ai/realms/production`) through a plain
+`GBMS_AUTH_ISSUERS` entry that validates tokens the way alquimia-runtime does: audience `alquimia-brains` (the generic
+`account` audience is refused), roles only from `realm_access` and
+`resource_access.alquimia-brains`, the `scope` claim ignored, and ID tokens refused (`typ` must be
+`Bearer`). In Keycloak:
+
+1. Create a client `alquimia-brains` (bearer-only / no flows needed) with client roles
+   `brain-reader`, `brain-writer`, `brain-publisher`, `brain-admin`.
+2. Add an audience mapper (`oidc-audience-mapper`, included client audience `alquimia-brains`,
+   access token only) to every client whose tokens call this service: the Ledger/Studio client,
+   `alquimia-cli`, and the service account the runtime uses for MCP.
+3. Assign the roles. Realm role `platform-admin` is `brains:admin` here, as it is admin in the
+   runtime. Ledger users need `brain-writer`; agents need `brain-reader`.
+
+Writes are attributed to the token's `email` (`GBMS_ACTOR_CLAIM`), only when `email_verified` is
+true; otherwise to `<issuer host>/<sub>`. With `GBMS_BRAIN_ACCESS=owners` (the default) a user
+writes only the brains they created or were made a writer of.
+
+For production, set `GBMS_AUTH_RESOURCE` and `GBMS_PUBLIC_BASE_URL` to the public https URL.
 
 For MCP, the runtime presents the credential named by Studio's `BRAINS_MCP_AUTH_SECRET_REF` as a
 bearer token, so that vault value has to be a token your issuer accepts for this resource

@@ -27,7 +27,7 @@ WRITER = Principal(
     subject="0b9e-ana",
     issuer=ISSUER,
     scopes=frozenset({scopes.WRITE, scopes.CATALOG, scopes.READ}),
-    claims={"email": "ana@example.com", "name": "Ana"},
+    claims={"email": "ana@example.com", "email_verified": True, "name": "Ana"},
 )
 READER = Principal(subject="r", issuer=ISSUER, scopes=frozenset({scopes.CATALOG}))
 EVIDENCE_LIMIT = 1000

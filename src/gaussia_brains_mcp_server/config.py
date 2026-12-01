@@ -30,6 +30,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 #: verifying tokens from an issuer this service does not control.
 FORBIDDEN_ALGORITHMS = frozenset({"none", "HS256", "HS384", "HS512"})
 DEFAULT_ALGORITHMS = ("RS256", "PS256", "ES256", "EdDSA")
+#: Keycloak's built-in audience, present in almost every token of a realm.
+GENERIC_KEYCLOAK_AUDIENCE = "account"
 
 
 class UnsignedPolicy(StrEnum):
@@ -111,6 +113,11 @@ class TrustedIssuer(BaseModel):
     algorithms: list[str] = Field(default_factory=lambda: list(DEFAULT_ALGORITHMS))
     #: Required JOSE ``typ`` header, e.g. ``at+jwt`` (RFC 9068). Unset skips the check.
     required_typ: str | None = None
+    #: Payload claims that must equal these values exactly. Keycloak marks
+    #: access tokens ``"typ": "Bearer"`` (ID tokens say ``"ID"``) in the
+    #: payload rather than the JOSE header, so ``{"typ": "Bearer"}`` keeps an
+    #: ID token that happens to carry the right audience from being accepted.
+    required_claims: dict[str, str] = Field(default_factory=dict)
     claims: ClaimMapping = Field(default_factory=ClaimMapping)
     #: Scopes granted by role, for issuers that express permissions as roles
     #: (Keycloak realm roles, Kubernetes groups) instead of OAuth scopes.
@@ -121,6 +128,20 @@ class TrustedIssuer(BaseModel):
     def _issuer_is_https_url(cls, value: str) -> str:
         if not value.startswith(("https://", "http://")):
             raise ValueError(f"issuer must be an http(s) URL, got {value!r}")
+        return value
+
+    @field_validator("audiences")
+    @classmethod
+    def _no_generic_audience(cls, value: list[str]) -> list[str]:
+        # Same rule as alquimia-runtime's KEYCLOAK_ACCEPTED_AUDIENCES: Keycloak
+        # puts `account` in nearly every token of a realm, so accepting it
+        # would let any client of the realm call this service.
+        if GENERIC_KEYCLOAK_AUDIENCE in value:
+            raise ValueError(
+                f"audience {GENERIC_KEYCLOAK_AUDIENCE!r} is not accepted: it is in "
+                "almost every token of a Keycloak realm. Use a dedicated audience "
+                "(e.g. 'alquimia-brains') added by an audience mapper"
+            )
         return value
 
     @field_validator("algorithms")
@@ -155,6 +176,15 @@ class Settings(BaseSettings):
     port: int = 8000
     mcp_path: str = "/mcp"
     mcp_transport: Literal["stdio", "streamable-http"] = "streamable-http"
+    #: Brains (``reference:tag``) with a live MCP session manager on this
+    #: replica. Past it the least recently used one is shut down, so a
+    #: stream of distinct references cannot grow memory without bound.
+    mcp_max_brains: int = Field(default=64, ge=1)
+    #: Public origin clients reach this service at (``https://brains.example.com``),
+    #: used for the MCP links the catalog returns. Unset means the request's
+    #: own base URL, which trusts the ``Host`` header and, behind a TLS
+    #: terminating proxy, comes out as ``http://``.
+    public_base_url: str | None = None
     #: stdio only: the brain the process serves, and the token identifying the caller.
     stdio_brain: str | None = None
     stdio_bearer_token: SecretStr | None = None
@@ -256,6 +286,11 @@ class Settings(BaseSettings):
     # ── Who a write is attributed to ─────────────────────────────────────
     #: Token claim holding the human's address (lower-cased before use).
     actor_claim: str = "email"
+    #: Use the address only when the token also says ``email_verified: true``;
+    #: otherwise the actor is ``<namespace>/<sub>``. Ownership is keyed on the
+    #: actor, so an unverified address someone typed in would otherwise let
+    #: them act as -- and own the brains of -- whoever really has it.
+    actor_require_verified_email: bool = True
     #: Namespace for actors whose token carries no usable address: the actor
     #: becomes ``<namespace>/<sub>``. Empty means the issuer's host name.
     actor_namespace: str = ""

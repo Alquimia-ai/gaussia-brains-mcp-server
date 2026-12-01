@@ -71,7 +71,9 @@ def _principal(**claims) -> Principal:
 
 
 def test_actor_prefers_the_address_claim() -> None:
-    actor = actor_for(_principal(email="Ana@Example.com", name="Ana"), Settings())
+    actor = actor_for(
+        _principal(email="Ana@Example.com", email_verified=True, name="Ana"), Settings()
+    )
     assert actor.id == "ana@example.com"
     assert actor.kind.value == "human"
     assert actor.name == "Ana"

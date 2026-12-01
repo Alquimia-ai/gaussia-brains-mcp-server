@@ -21,7 +21,8 @@ data:
   # GBMS_STORE_ROOT (the working store) is set on the writer Deployment only, not here: this
   # ConfigMap is shared with the read replicas, which must run without it.
   # Writes are attributed to the token's human: this claim when it is an address, else
-  # <GBMS_ACTOR_NAMESPACE or issuer host>/<sub>.
+  # <GBMS_ACTOR_NAMESPACE or issuer host>/<sub>. The address is used only when the token says
+  # email_verified=true (GBMS_ACTOR_REQUIRE_VERIFIED_EMAIL), since owners are matched on it.
   GBMS_ACTOR_CLAIM: email
   # Who may write a brain: owners (its creator, its writers, brains:admin) | open (any writer).
   GBMS_BRAIN_ACCESS: owners
@@ -37,19 +38,29 @@ data:
   # GBMS_EMBEDDINGS_MODEL: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
   # GBMS_EMBEDDINGS_DEVICE: auto
   # GBMS_EMBEDDINGS_CACHE_DIR: /models
-  # OAuth resource server: the audience tokens are issued for, and the issuers trusted.
-  # Writer and read replicas share one GBMS_AUTH_RESOURCE: they are one logical resource.
+  # OAuth resource server. Writer and read replicas share one GBMS_AUTH_RESOURCE: they are one
+  # logical resource, and it is what MCP clients discover (/.well-known/oauth-protected-resource).
+  # SET THE PUBLIC https URL in the production overlay, with GBMS_PUBLIC_BASE_URL (the origin
+  # catalog links use).
   GBMS_AUTH_ENABLED: "true"
   GBMS_AUTH_RESOURCE: http://gaussia-brains-mcp-server.brains.svc.cluster.local:8000
-  # REQUIRED IN AN OVERLAY. '[]' is a placeholder, not a working value: with auth enabled and no
-  # issuer every token is rejected, and the server refuses to start (Settings.raise_for_startup)
-  # unless GBMS_ALLOW_INSECURE_DEV=true. Set the issuer list, e.g.:
-  # Keycloak (platform bundle): realm roles map to scopes. Ledger users need brain-writer.
-  #   GBMS_AUTH_ISSUERS: |
-  #   [{"issuer": "https://sso.example.com/realms/alquimia",
-  #     "claims": {"roles": ["realm_access.roles"]},
-  #     "role_scopes": {"brain-reader":    ["brains:read"],
-  #                     "brain-catalog":   ["brains:catalog"],
-  #                     "brain-publisher": ["brains:publish"],
-  #                     "brain-writer":    ["brains:write", "brains:catalog", "brains:read"]}}]
-  GBMS_AUTH_ISSUERS: '[]'
+  # Trusted issuers. The platform Keycloak, validated the way alquimia-runtime validates it:
+  #   audiences        a dedicated `alquimia-brains` (each calling client needs an audience
+  #                    mapper); the realm-wide `account` audience is refused outright
+  #   required_claims  typ=Bearer: access tokens only, never ID tokens
+  #   claims.scopes    [] -- the `scope` claim is ignored (client scopes are not permissions)
+  #   claims.roles     realm roles + roles of the alquimia-brains client only
+  #   role_scopes      platform-admin is admin here as in the runtime; brain-* are client roles
+  # Other issuers (e.g. a SPIRE OIDC discovery provider for workload JWT-SVIDs) are more entries.
+  GBMS_AUTH_ISSUERS: |
+    [{"issuer": "https://auth.alquimia.ai/realms/production",
+      "audiences": ["alquimia-brains"],
+      "required_claims": {"typ": "Bearer"},
+      "claims": {"scopes": [],
+                 "roles": ["realm_access.roles", "resource_access.alquimia-brains.roles"]},
+      "role_scopes": {
+        "platform-admin":  ["brains:read", "brains:catalog", "brains:write", "brains:publish", "brains:admin"],
+        "brain-admin":     ["brains:read", "brains:catalog", "brains:write", "brains:publish", "brains:admin"],
+        "brain-publisher": ["brains:publish", "brains:catalog", "brains:read"],
+        "brain-writer":    ["brains:write", "brains:catalog", "brains:read"],
+        "brain-reader":    ["brains:read", "brains:catalog"]}}]

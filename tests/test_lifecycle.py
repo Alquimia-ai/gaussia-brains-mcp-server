@@ -30,7 +30,7 @@ ANA = Principal(
     subject="0b9e-ana",
     issuer=ISSUER,
     scopes=frozenset({scopes.WRITE, scopes.CATALOG, scopes.READ}),
-    claims={"email": "Ana@Example.com", "name": "Ana"},
+    claims={"email": "Ana@Example.com", "email_verified": True, "name": "Ana"},
 )
 READER = Principal(subject="r", issuer=ISSUER, scopes=frozenset({scopes.CATALOG}))
 AUTH = {"Authorization": "Bearer token"}

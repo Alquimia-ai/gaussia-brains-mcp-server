@@ -35,19 +35,19 @@ BOB = Principal(
     subject="bob",
     issuer=ISSUER,
     scopes=frozenset({scopes.WRITE, scopes.CATALOG, scopes.READ}),
-    claims={"email": "bob@example.com"},
+    claims={"email": "bob@example.com", "email_verified": True},
 )
 ADMIN = Principal(
     subject="root",
     issuer=ISSUER,
     scopes=frozenset({scopes.WRITE, scopes.CATALOG, scopes.ADMIN}),
-    claims={"email": "root@example.com"},
+    claims={"email": "root@example.com", "email_verified": True},
 )
 WRITE_ONLY = Principal(
     subject="w",
     issuer=ISSUER,
     scopes=frozenset({scopes.WRITE}),
-    claims={"email": "bob@example.com"},
+    claims={"email": "bob@example.com", "email_verified": True},
 )
 
 

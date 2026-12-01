@@ -53,8 +53,12 @@ def _caller_id(principal: Principal, settings: Settings) -> str | None:
 
 
 def _mcp_base_url(request: Request, settings: Settings) -> str:
-    """Build the absolute MCP path prefix for catalog links."""
-    base = str(request.base_url).rstrip("/")
+    """Build the absolute MCP path prefix for catalog links.
+
+    ``GBMS_PUBLIC_BASE_URL`` when set; the request's own base URL (which the
+    ``Host`` header decides) only as a fallback for local use.
+    """
+    base = (settings.public_base_url or str(request.base_url)).rstrip("/")
     mcp_path = settings.mcp_path.strip()
     if not mcp_path.startswith("/"):
         mcp_path = "/" + mcp_path
