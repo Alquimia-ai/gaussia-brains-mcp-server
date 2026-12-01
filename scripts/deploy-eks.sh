@@ -5,12 +5,22 @@
 # Kustomize overlay that pins the namespace (alquimia-platform) and the image you
 # point it at. Secrets are NOT created here -- you will add them yourself.
 #
+# By default the deployment uses in-process (local) embeddings. The image is
+# built with the [local-embeddings] extra and the configured sentence-transformers
+# model is pre-cached at /models so pods start without reaching Hugging Face.
+#
 # Usage:
-#   # Just apply manifests using an already-built image:
+#   # Build and deploy with the default in-process model:
+#   AWS_REGION=us-east-1 IMAGE_REPO=123456789012.dkr.ecr.us-east-1.amazonaws.com/gaussia-brains-mcp-server ./scripts/deploy-eks.sh --build
+#
+#   # Apply an already-built image (must have been built with LOCAL_EMBEDDINGS=true):
 #   AWS_REGION=us-east-1 IMAGE_REPO=123456789012.dkr.ecr.us-east-1.amazonaws.com/gaussia-brains-mcp-server IMAGE_TAG=0.1.0 ./scripts/deploy-eks.sh
 #
-#   # Build the Docker image from ../Dockerfile, push it, then deploy:
-#   AWS_REGION=us-east-1 IMAGE_REPO=123456789012.dkr.ecr.us-east-1.amazonaws.com/gaussia-brains-mcp-server ./scripts/deploy-eks.sh --build
+#   # Build with a different local model:
+#   AWS_REGION=us-east-1 IMAGE_REPO=... EMBEDDINGS_MODEL=sentence-transformers/another-model ./scripts/deploy-eks.sh --build
+#
+#   # Build/deploy without local embeddings (OpenAI-compatible backend):
+#   AWS_REGION=us-east-1 IMAGE_REPO=... ./scripts/deploy-eks.sh --build --no-local-embeddings
 #
 # Required environment variables (or edit defaults below):
 #   AWS_REGION      - EKS/ECR region
@@ -21,8 +31,8 @@
 #   NAMESPACE         - defaults to alquimia-platform
 #   EKS_CLUSTER       - cluster name; if set, the script runs 'aws eks update-kubeconfig'
 #   SKIP_ROLLOUT      - set to any value to skip waiting for pods
-#   LOCAL_EMBEDDINGS  - set to "true" to build with the [local-embeddings] extra
-#   EMBEDDINGS_MODEL  - local model to pre-cache when LOCAL_EMBEDDINGS=true
+#   LOCAL_EMBEDDINGS  - "true" (default) or "false"
+#   EMBEDDINGS_MODEL  - local model to pre-cache; default: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 
 set -euo pipefail
 
@@ -38,8 +48,8 @@ IMAGE_TAG="${IMAGE_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo latest)
 SKIP_ROLLOUT="${SKIP_ROLLOUT:-}"
 
 BUILD=false
-LOCAL_EMBEDDINGS="${LOCAL_EMBEDDINGS:-false}"
-EMBEDDINGS_MODEL="${EMBEDDINGS_MODEL:-sentence-transformers/all-MiniLM-L6-v2}"
+LOCAL_EMBEDDINGS="${LOCAL_EMBEDDINGS:-true}"
+EMBEDDINGS_MODEL="${EMBEDDINGS_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -50,6 +60,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --local-embeddings)
       LOCAL_EMBEDDINGS=true
+      shift
+      ;;
+    --no-local-embeddings)
+      LOCAL_EMBEDDINGS=false
       shift
       ;;
     --embeddings-model)
@@ -73,7 +87,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      sed -n '2,24p' "$0"
+      sed -n '2,35p' "$0"
       exit 0
       ;;
     *)
@@ -151,6 +165,8 @@ if "$BUILD"; then
     BUILD_ARGS+=(--build-arg LOCAL_EMBEDDINGS=true)
     BUILD_ARGS+=(--build-arg EMBEDDINGS_MODEL="$EMBEDDINGS_MODEL")
     echo "    with LOCAL_EMBEDDINGS=true, EMBEDDINGS_MODEL=$EMBEDDINGS_MODEL"
+  else
+    echo "    with LOCAL_EMBEDDINGS=false (OpenAI-compatible backend)"
   fi
   docker build --platform linux/amd64 -t "$FULL_IMAGE" "${BUILD_ARGS[@]}" "$REPO_ROOT"
 
@@ -165,6 +181,31 @@ fi
 echo "==> Ensuring namespace '$NAMESPACE' exists"
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
+# Kustomize requires relative resource paths, so symlink the base into the overlay.
+ln -s "${REPO_ROOT}/k8s/base" "$OVERLAY_DIR/base"
+
+PATCHES_FRAGMENT=""
+if [[ "$LOCAL_EMBEDDINGS" == "true" ]]; then
+  cat > "$OVERLAY_DIR/embeddings-config.yaml" <<EOF
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gaussia-brains-mcp-server
+data:
+  GBMS_EMBEDDINGS_MODE: local
+  GBMS_EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL}
+  GBMS_EMBEDDINGS_CACHE_DIR: /models
+EOF
+  PATCHES_FRAGMENT=$'\npatches:\n  - path: embeddings-config.yaml'
+  if ! "$BUILD"; then
+    echo ""
+    echo "WARNING: LOCAL_EMBEDDINGS is enabled but --build was not used."
+    echo "         Make sure $FULL_IMAGE was built with LOCAL_EMBEDDINGS=true"
+    echo "         and EMBEDDINGS_MODEL=$EMBEDDINGS_MODEL pre-cached."
+    echo ""
+  fi
+fi
+
 cat > "$OVERLAY_DIR/kustomization.yaml" <<EOF
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -172,12 +213,12 @@ kind: Kustomization
 namespace: $NAMESPACE
 
 resources:
-  - ${REPO_ROOT}/k8s/base
+  - base
 
 images:
   - name: gaussia-brains-mcp-server
     newName: ${IMAGE_REPO}
-    newTag: "${IMAGE_TAG}"
+    newTag: "${IMAGE_TAG}"${PATCHES_FRAGMENT}
 EOF
 
 # --------------------------------------------------------------------------- #
@@ -207,24 +248,33 @@ echo ""
 echo "==========================================================================="
 echo "Deployment applied to namespace: $NAMESPACE"
 echo "Image: $FULL_IMAGE"
+echo "Embeddings mode: $(if [[ "$LOCAL_EMBEDDINGS" == "true" ]]; then echo "local ($EMBEDDINGS_MODEL)"; else echo "openai (set GBMS_EMBEDDINGS_URL/GBMS_EMBEDDINGS_MODEL/GBMS_EMBEDDINGS_API_KEY)"; fi)"
 echo "==========================================================================="
 echo ""
 echo "NEXT STEPS: create the secrets yourself before the service can fully start."
 echo ""
-echo "1. Registry credentials (required if the registry is private or the writer"
+
+if [[ "$LOCAL_EMBEDDINGS" == "true" ]]; then
+  echo "1. Embeddings API key is NOT needed: GBMS_EMBEDDINGS_MODE=local is set and the"
+  echo "   model weights are expected to be baked into the image at /models."
+  echo ""
+else
+  echo "1. Embeddings API key (only if GBMS_EMBEDDINGS_MODE=openai is set in the ConfigMap):"
+  echo ""
+  echo "   kubectl -n $NAMESPACE patch secret gaussia-brains-mcp-server --type merge -p \\"
+  echo '     {"stringData":{"GBMS_EMBEDDINGS_API_KEY":"<key>"}}'
+  echo ""
+  echo "   For GBMS_EMBEDDINGS_MODE=local, make sure the image was built with"
+  echo "   LOCAL_EMBEDDINGS=true (and EMBEDDINGS_MODEL pre-cached) instead."
+  echo ""
+fi
+
+echo "2. Registry credentials (required if the registry is private or the writer"
 echo "   needs to push brains). Create or update the Secret:"
 echo ""
 echo "   kubectl -n $NAMESPACE create secret generic gaussia-brains-mcp-server \\"
 echo "     --from-literal=GBMS_REGISTRY_USERNAME=<username> \\"
 echo "     --from-literal=GBMS_REGISTRY_PASSWORD=<password>"
-echo ""
-echo "2. Embeddings API key (only if GBMS_EMBEDDINGS_MODE=openai is set in the ConfigMap):"
-echo ""
-echo "   kubectl -n $NAMESPACE patch secret gaussia-brains-mcp-server --type merge -p \\"
-echo "     '{\"stringData\":{\"GBMS_EMBEDDINGS_API_KEY\":\"<key>\"}}'"
-echo ""
-echo "   For GBMS_EMBEDDINGS_MODE=local, make sure the image was built with"
-echo "   LOCAL_EMBEDDINGS=true (and EMBEDDINGS_MODEL pre-cached) instead."
 echo ""
 echo "3. Auth issuers (REQUIRED unless GBMS_ALLOW_INSECURE_DEV=true). Edit the"
 echo "   ConfigMap to set GBMS_AUTH_ISSUERS, e.g.:"

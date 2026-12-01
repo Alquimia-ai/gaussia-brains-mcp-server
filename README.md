@@ -47,6 +47,11 @@ Run the end-to-end smoke test against the public `registry.alquimia.ai/brains` n
 .venv/bin/python e2e_smoke.py
 ```
 
+## Deploy
+
+See [`deploy.md`](deploy.md) for a step-by-step guide to deploying to EKS with
+the in-process sentence-transformers model enabled by default.
+
 ## Key settings
 
 ```bash
@@ -79,15 +84,15 @@ GBMS_JOBS_MAX_RETAINED=500
 GBMS_SHUTDOWN_GRACE_SECONDS=25
 
 # Semantic search (optional). Choose one:
-# OpenAI-compatible /v1/embeddings endpoint:
-GBMS_EMBEDDINGS_URL=http://localhost:8001/v1
-GBMS_EMBEDDINGS_MODEL=text-embedding-3-small
-# GBMS_EMBEDDINGS_MODEL_TAG=openai/text-embedding-3-small   # must match published vector layers
-# Or an in-process sentence-transformers model:
-# GBMS_EMBEDDINGS_MODE=local
-# GBMS_EMBEDDINGS_MODEL=sentence-transformers/all-MiniLM-L6-v2
+# In-process sentence-transformers model (default for the EKS deploy script):
+GBMS_EMBEDDINGS_MODE=local
+GBMS_EMBEDDINGS_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 # GBMS_EMBEDDINGS_DEVICE=auto
 # GBMS_EMBEDDINGS_CACHE_DIR=/models
+# Or an OpenAI-compatible /v1/embeddings endpoint:
+# GBMS_EMBEDDINGS_URL=http://localhost:8001/v1
+# GBMS_EMBEDDINGS_MODEL=text-embedding-3-small
+# GBMS_EMBEDDINGS_MODEL_TAG=openai/text-embedding-3-small   # must match published vector layers
 
 # Signing and governance are deferred: new brains are ungoverned, unsigned
 # snapshots are served with a warning, governed brains are read-only.

@@ -42,7 +42,7 @@ COPY src ./src
 # Optional in-process embeddings support. When LOCAL_EMBEDDINGS=true the image
 # includes sentence-transformers + torch and can pre-download model weights.
 ARG LOCAL_EMBEDDINGS=false
-ARG EMBEDDINGS_MODEL=sentence-transformers/all-MiniLM-L6-v2
+ARG EMBEDDINGS_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 
 # Install the package and its dependencies into the system interpreter.
 RUN if [ "$LOCAL_EMBEDDINGS" = "true" ]; then \

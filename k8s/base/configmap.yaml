@@ -34,7 +34,7 @@ data:
   # GBMS_EMBEDDINGS_MODEL_TAG: openai/text-embedding-3-small
   # In-process local model (requires an image built with LOCAL_EMBEDDINGS=true):
   # GBMS_EMBEDDINGS_MODE: local
-  # GBMS_EMBEDDINGS_MODEL: sentence-transformers/all-MiniLM-L6-v2
+  # GBMS_EMBEDDINGS_MODEL: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
   # GBMS_EMBEDDINGS_DEVICE: auto
   # GBMS_EMBEDDINGS_CACHE_DIR: /models
   # OAuth resource server: the audience tokens are issued for, and the issuers trusted.

@@ -47,8 +47,8 @@ spec:
             periodSeconds: 20
           resources:
             # Roughly 8 KiB of heap per block, times GBMS_CACHE_MAX_BRAINS loaded brains.
-            # When GBMS_EMBEDDINGS_MODE=local, add the model size (e.g. ~300 MiB
-            # for all-MiniLM-L6-v2) plus working memory for encoding.
+            # When GBMS_EMBEDDINGS_MODE=local, add the model size (e.g. ~500 MiB
+            # for paraphrase-multilingual-MiniLM-L12-v2) plus working memory for encoding.
             requests: { cpu: 500m, memory: 1Gi }
             limits: { memory: 4Gi }
           securityContext:
