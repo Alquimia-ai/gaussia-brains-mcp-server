@@ -20,9 +20,11 @@ data:
   GBMS_CATALOG_CONCURRENCY: "8"
   GBMS_CATALOG_INDEX_TTL_SECONDS: "10"
   GBMS_VERIFY_UNSIGNED: permit
-  # Dev cluster: auth off, as before.
-  GBMS_AUTH_ENABLED: "false"
-  GBMS_ALLOW_INSECURE_DEV: "true"
+  # Auth on: tokens from the platform Keycloak (realm production, audience alquimia-brains;
+  # issuer list in the base). The runtime uses client alquimia-brains-runtime (brain-reader).
+  # Rollback: GBMS_AUTH_ENABLED "false" + GBMS_ALLOW_INSECURE_DEV "true".
+  GBMS_AUTH_ENABLED: "true"
+  GBMS_ALLOW_INSECURE_DEV: "false"
   GBMS_AUTH_RESOURCE: http://gaussia-brains-mcp-server.alquimia-platform.svc.cluster.local:8000
   # Origin of the MCP links the catalog returns: send agents to the read replicas.
   GBMS_PUBLIC_BASE_URL: http://gaussia-brains-mcp-server-read.alquimia-platform.svc.cluster.local:8000
