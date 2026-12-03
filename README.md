@@ -49,8 +49,9 @@ Run the end-to-end smoke test against the public `registry.alquimia.ai/brains` n
 
 ## Deploy
 
-See [`deploy.md`](deploy.md) for a step-by-step guide to deploying to EKS with
-the in-process sentence-transformers model enabled by default.
+See [`k8s/README.md`](k8s/README.md) for the manifests, and
+[`k8s/overlays/alquimia-code/DEPLOY.md`](k8s/overlays/alquimia-code/DEPLOY.md) for a step-by-step
+EKS deploy runbook (in-process sentence-transformers model, Keycloak, consumers).
 
 ## Key settings
 
