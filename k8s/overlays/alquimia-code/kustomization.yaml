@@ -16,10 +16,10 @@ resources:
 images:
   - name: registry.example.com/gaussia-brains-mcp-server
     newName: docker.io/alquimiaai/gaussia-brains-mcp-server
-    digest: sha256:f4e0cd45a194706a809729bb9286b7b452966fdfa2352f0c5ddfbccd78f97902  # latest-local-cpu / c3fa9e3-local-cpu
+    digest: sha256:5e2ecce7de714701ff3f8530a41861fb921945f6021b95cf0ef879cb99b5f2ac  # latest-local-cpu / c14a719
   - name: gaussia-brains-mcp-server
     newName: docker.io/alquimiaai/gaussia-brains-mcp-server
-    digest: sha256:f4e0cd45a194706a809729bb9286b7b452966fdfa2352f0c5ddfbccd78f97902  # latest-local-cpu / c3fa9e3-local-cpu
+    digest: sha256:5e2ecce7de714701ff3f8530a41861fb921945f6021b95cf0ef879cb99b5f2ac  # latest-local-cpu / c14a719
 
 patches:
   - path: configmap.yaml
