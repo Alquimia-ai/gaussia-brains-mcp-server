@@ -24,6 +24,8 @@ data:
   GBMS_AUTH_ENABLED: "false"
   GBMS_ALLOW_INSECURE_DEV: "true"
   GBMS_AUTH_RESOURCE: http://gaussia-brains-mcp-server.alquimia-platform.svc.cluster.local:8000
+  # Origin of the MCP links the catalog returns: send agents to the read replicas.
+  GBMS_PUBLIC_BASE_URL: http://gaussia-brains-mcp-server-read.alquimia-platform.svc.cluster.local:8000
   # In-process embeddings; weights are baked into the image, so never reach Hugging Face.
   GBMS_EMBEDDINGS_MODE: local
   GBMS_EMBEDDINGS_MODEL: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
