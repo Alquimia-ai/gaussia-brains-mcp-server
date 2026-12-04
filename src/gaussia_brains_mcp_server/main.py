@@ -39,6 +39,7 @@ from gaussia_brains_mcp_server.mcp_server import (
     create_brain_server,
 )
 from gaussia_brains_mcp_server.store import set_index_provider
+from gaussia_brains_mcp_server.view import AgentView, ViewError
 
 
 def _parse_brain_ref(brain_ref: str, settings: Settings) -> tuple[str, str]:
@@ -169,7 +170,18 @@ class McpDispatchApp:
             )
             return
 
+        try:
+            view = AgentView.parse(scope.get("query_string", b""))
+        except ViewError as exc:
+            await _send_json(send, 400, {"detail": f"Invalid brain view: {exc}"})
+            return
+
+        # One session manager per brain *and* view: each agent's connection
+        # sees its own modules, k and guidance. The brain itself is opened once
+        # (BrainCache) and shared.
         key = f"{reference}:{tag}"
+        if not view.is_default:
+            key = f"{key}?view={view.key()}"
         apps: OrderedDict[str, BrainMcpAsgiApp] = self.fastapi_app.state.mcp_apps
         app_obj = apps.get(key)
 
@@ -187,6 +199,7 @@ class McpDispatchApp:
                         json_response=False,
                         stateless=False,
                         dev_mode=gate.dev_mode,
+                        view=view,
                     )
                     await app_obj.start(self.fastapi_app.state.mcp_task_group)
                     apps[key] = app_obj
