@@ -9,13 +9,14 @@ well.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from boltzmann import Brain, MemoryType
 from boltzmann.distribution.manifest import BrainManifest
 
 from gaussia_brains_mcp_server.signatures import SignatureReport
+from gaussia_brains_mcp_server.view import DEFAULT_VIEW, AgentView
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,13 @@ class BrainContext:
     brain: Brain
     signature_report: SignatureReport | None = None
     metadata: dict[str, Any] | None = None
+    #: What this connection may read (``view.py``); the whole brain by default.
+    view: AgentView = field(default=DEFAULT_VIEW)
+
+    @property
+    def modules(self) -> list[MemoryType]:
+        """The brain's modules this connection may reach."""
+        return self.view.visible_modules(self.manifest.modules)
 
 
 # Human-readable meaning of each module. Kept short; instructions expand on it.
@@ -81,18 +89,24 @@ def _signature_sentence(ctx: BrainContext) -> str:
 
 def build_instructions(ctx: BrainContext) -> str:
     """MCP server instructions for the brain currently being served."""
-    modules = ctx.manifest.modules
+    modules = ctx.modules
     module_lines = "\n".join(
         f"- {_module_name(mt)} ({mt.value}): {_MODULE_MEANING[mt]}" for mt in modules
+    ) or "- none: this connection may not read any module this brain holds"
+    about = (
+        f"\nUse this brain for: {ctx.view.about}\n" if ctx.view.about else ""
+    )
+    limit = (
+        f"\nA search returns at most {ctx.view.k} results.\n" if ctx.view.k else ""
     )
 
     return f"""You are connected to the brain "{_title(ctx)}".
 
 {_description(ctx)}
-
-Modules available in this brain:
+{about}
+Modules available to you in this brain:
 {module_lines}
-
+{limit}
 {_signature_sentence(ctx)}
 Snapshot digest: {ctx.digest}
 
@@ -110,7 +124,7 @@ def _memory_type_enum(modules: list[MemoryType]) -> list[str]:
     return [mt.value for mt in modules]
 
 
-def _search_tool_schema(modules: list[MemoryType]) -> dict[str, Any]:
+def _search_tool_schema(modules: list[MemoryType], k: int | None = None) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
@@ -129,8 +143,8 @@ def _search_tool_schema(modules: list[MemoryType]) -> dict[str, Any]:
             "limit": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 100,
-                "default": 10,
+                "maximum": k or 100,
+                "default": k or 10,
                 "description": "Maximum number of results to return.",
             },
             "expand_depth": {
@@ -160,17 +174,18 @@ def _read_block_tool_schema() -> dict[str, Any]:
 
 def build_tools(ctx: BrainContext) -> list[dict[str, Any]]:
     """Tool definitions for ``on_list_tools``."""
-    modules = ctx.manifest.modules
+    modules = ctx.modules
     ref = ctx.reference
+    about = f"Use it for: {ctx.view.about} " if ctx.view.about else ""
     return [
         {
             "name": "brain_search",
             "description": (
-                f"Search the brain {ref!r}. Returns verified blocks with "
+                f"Search the brain {ref!r}. {about}Returns verified blocks with "
                 f"their block id, module type, content, score and source references. "
-                f"Available modules: {', '.join(mt.value for mt in modules)}."
+                f"Available modules: {', '.join(mt.value for mt in modules) or 'none'}."
             ),
-            "inputSchema": _search_tool_schema(modules),
+            "inputSchema": _search_tool_schema(modules, ctx.view.k),
         },
         {
             "name": "brain_read_block",

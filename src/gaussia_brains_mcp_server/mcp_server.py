@@ -47,6 +47,7 @@ from gaussia_brains_mcp_server.guidance import (
 )
 from gaussia_brains_mcp_server.search import SearchInputError, search_brain
 from gaussia_brains_mcp_server.signatures import SignatureReport, get_signature_verifier
+from gaussia_brains_mcp_server.view import DEFAULT_VIEW, AgentView
 
 
 async def _fetch_metadata(
@@ -91,6 +92,7 @@ async def _brain_lifespan(
     tag: str,
     settings: Settings,
     cache: BrainCache,
+    view: AgentView = DEFAULT_VIEW,
 ) -> AsyncIterator[BrainContext]:
     """Open the brain for this server instance and yield its context."""
     client = registry_client(pinned=True)
@@ -107,6 +109,7 @@ async def _brain_lifespan(
         brain=brain,
         signature_report=report,
         metadata=metadata,
+        view=view,
     )
     logger.info("MCP server ready for {}@{} ({})", reference, tag, digest[:19])
     yield ctx
@@ -149,8 +152,10 @@ async def _handle_search(
     query_text = arguments.get("query", "")
     if not isinstance(query_text, str):
         return _tool_error("query must be a string", "QUERY_INVALID")
+    view = ctx.view
     try:
-        limit = int(arguments.get("limit", 10))
+        raw_limit = arguments.get("limit")
+        limit = view.effective_limit(None if raw_limit is None else int(raw_limit))
         expand_depth = int(arguments.get("expand_depth", 0))
     except (TypeError, ValueError):
         return _tool_error("limit and expand_depth must be integers", "QUERY_INVALID")
@@ -163,9 +168,25 @@ async def _handle_search(
                 "memory_types must be a list of strings", "MEMORY_TYPE_INVALID"
             )
         try:
-            _parse_memory_types(raw_types)
+            requested = _parse_memory_types(raw_types)
         except ValueError as exc:
             return _tool_error(f"invalid memory type: {exc}", "MEMORY_TYPE_INVALID")
+        if view.modules is not None:
+            refused = [mt.value for mt in requested if not view.allows(mt)]
+            if refused:
+                return _tool_error(
+                    f"modules not available to this agent: {', '.join(refused)}; "
+                    f"available: {', '.join(mt.value for mt in ctx.modules) or 'none'}",
+                    "MEMORY_TYPE_NOT_ALLOWED",
+                )
+    elif view.modules is not None:
+        # No filter from the model: search everything the view allows.
+        raw_types = [mt.value for mt in ctx.modules]
+        if not raw_types:
+            return _tool_error(
+                "this agent may not read any module this brain holds",
+                "MEMORY_TYPE_NOT_ALLOWED",
+            )
 
     # The same function REST search runs, so agents and people get one top-k.
     try:
@@ -183,6 +204,11 @@ async def _handle_search(
     except Exception as exc:
         info = describe_brain_error(exc)
         return _tool_error(info.message, info.code)
+    if view.modules is not None:
+        # Relation expansion can reach blocks of other modules; keep the view.
+        found["results"] = [
+            r for r in found["results"] if view.allows(MemoryType(r["memory_type"]))
+        ]
     for result in found["results"]:
         result.pop("verified", None)
     return _ok_text(found)
@@ -203,6 +229,13 @@ async def _handle_read_block(
     except Exception as exc:
         info = describe_brain_error(exc)
         return _tool_error(info.message, info.code)
+
+    if not ctx.view.allows(block.MEMORY_TYPE):
+        return _tool_error(
+            f"block {raw_id} is in the {block.MEMORY_TYPE.value} module, "
+            "which is not available to this agent",
+            "MEMORY_TYPE_NOT_ALLOWED",
+        )
 
     payload = block.payload()
     return _ok_text(
@@ -280,12 +313,13 @@ def create_brain_server(
     tag: str,
     settings: Settings,
     cache: BrainCache,
+    view: AgentView = DEFAULT_VIEW,
 ) -> Server[BrainContext]:
-    """Create an MCP server bound to one brain reference and tag."""
+    """Create an MCP server bound to one brain reference, tag and view."""
 
     @contextlib.asynccontextmanager
     async def lifespan(server: Server[BrainContext]) -> AsyncIterator[BrainContext]:
-        async with _brain_lifespan(reference, tag, settings, cache) as ctx:
+        async with _brain_lifespan(reference, tag, settings, cache, view) as ctx:
             server.instructions = build_instructions(ctx)
             yield ctx
 
@@ -309,9 +343,10 @@ def create_brain_session_manager(
     *,
     json_response: bool = False,
     stateless: bool = False,
+    view: AgentView = DEFAULT_VIEW,
 ) -> StreamableHTTPSessionManager:
-    """Create a StreamableHTTP session manager for one brain."""
-    server = create_brain_server(reference, tag, settings, cache=cache)
+    """Create a StreamableHTTP session manager for one brain and view."""
+    server = create_brain_server(reference, tag, settings, cache=cache, view=view)
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=False,
     )
@@ -490,6 +525,7 @@ class BrainMcpAsgiApp:
         json_response: bool = False,
         stateless: bool = False,
         dev_mode: bool = False,
+        view: AgentView = DEFAULT_VIEW,
     ) -> None:
         self.manager = create_brain_session_manager(
             reference,
@@ -498,6 +534,7 @@ class BrainMcpAsgiApp:
             cache=cache,
             json_response=json_response,
             stateless=stateless,
+            view=view,
         )
         self.gate = McpAuthGate(verify_token, resource_metadata_url, dev_mode=dev_mode)
         self._cancel = anyio.CancelScope()

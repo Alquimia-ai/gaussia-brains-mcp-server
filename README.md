@@ -227,6 +227,25 @@ The transport is Streamable HTTP. Each endpoint exposes:
 Brain metadata (digest, modules, signature status, MCP URLs) is not an MCP tool;
 read it from `GET /v1/brains/{ref}`.
 
+### Per-agent views
+
+A client that connects an agent narrows the brain for that agent in the endpoint's query
+string; the server enforces it (`src/gaussia_brains_mcp_server/view.py`):
+
+```text
+/mcp/brains/my-brain:latest?modules=semantic,procedural&k=5&about=Argentine%20insurance%20law
+```
+
+| Parameter | Effect |
+|-----------|--------|
+| `modules` | Memory modules the agent may search and read (comma separated). Searches are confined to them; `brain_read_block` refuses blocks outside them (`MEMORY_TYPE_NOT_ALLOWED`). Absent = every module. |
+| `k` | Results per search (1–100): the default `limit`, and its ceiling. |
+| `about` | When to use the brain (≤ 3000 chars). Leads the `brain_search` description and the server instructions. |
+
+A view only narrows what the brain holds. Each distinct view gets its own session manager
+(bounded by `GBMS_MCP_MAX_BRAINS`); the brain itself is opened once and shared. An invalid
+view is `400`.
+
 ## Brain references
 
 Short references are expanded with the configured defaults:
