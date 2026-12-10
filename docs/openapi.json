@@ -2563,7 +2563,7 @@
   "info": {
     "description": "Boltzmann brains over REST: discovery, and the full lifecycle -- create, evidence, commits, branches, push/pull, converge, import -- over the service's working store. Lifecycle errors carry a stable `code`: `usage` (400), `not_found` (404), `refused_protocol` (422), `refused_policy` (403), `rejected_candidates` (422), `not_fast_forward` (409), `registry_unavailable` (502), `needs_human` (409), `internal` (500), `unauthenticated` (401). Long operations answer 202 with a job (`GET /v1/jobs/{id}`).",
     "title": "Gaussia Brains MCP Server",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "openapi": "3.1.0",
   "paths": {

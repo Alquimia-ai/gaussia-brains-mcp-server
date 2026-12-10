@@ -18,4 +18,4 @@ resources:
 images:
   - name: gaussia-brains-mcp-server
     newName: registry.example.com/gaussia-brains-mcp-server
-    newTag: "0.1.0"
+    newTag: "0.2.0"

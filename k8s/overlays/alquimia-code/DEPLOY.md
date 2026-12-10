@@ -15,24 +15,27 @@ All three Secrets must exist (pull secret, per-registry `.dockerconfigjson`, ora
 
 ## 1. Get a clean image from CI
 
-A push to `main` builds `docker.io/alquimiaai/gaussia-brains-mcp-server:latest-local-cpu`.
-The image is pushed **before** the Grype scan runs, so a red run still leaves an image behind:
-only deploy a digest whose run is green.
+Publishing a GitHub release `vX.Y.Z` builds `docker.io/alquimiaai/gaussia-brains-mcp-server:X.Y.Z-local-cpu`
+(a push to `main` builds `latest-local-cpu`). The image is pushed **before** the Grype scan
+runs, so a red run still leaves an image behind: only deploy a tag whose run is green.
 
 ```bash
-gh run list --workflow "Docker build, scan & push" --branch main --limit 3
-docker buildx imagetools inspect \
-  docker.io/alquimiaai/gaussia-brains-mcp-server:latest-local-cpu --format '{{json .Manifest.Digest}}'
+gh run list --workflow "Docker build, scan & push" --limit 3
 ```
 
-## 2. Pin the digest
+Images are built from `uv.lock` (`uv sync --frozen`), so a tag contains exactly the
+dependency versions CI tested.
 
-In `kustomization.yaml`, set **both** `images:` entries to the new digest (and update the
-comment with the commit it came from):
+## 2. Pin the tag
+
+In `kustomization.yaml`, set **both** `images:` entries to the release tag:
 
 ```yaml
-    digest: sha256:<new digest>  # latest-local-cpu / <short sha>
+    newTag: "X.Y.Z-local-cpu"
 ```
+
+Do not deploy the plain `X.Y.Z` tag here: it has no sentence-transformers, and
+`GBMS_EMBEDDINGS_MODE=local` fails at startup with `LocalEmbeddingsError`.
 
 ## 3. Configuration added in this version
 

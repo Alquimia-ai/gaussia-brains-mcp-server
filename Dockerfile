@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install uv for fast, reproducible Python packaging.
-COPY --from=ghcr.io/astral-sh/uv:0.6.17 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.7.3 /uv /uvx /bin/
 
 # Upgrade the system pip to a secure version before installing the project.
 RUN pip install --no-cache-dir --upgrade pip==26.3
@@ -36,26 +36,24 @@ RUN case "${TARGETARCH}" in \
     chmod +x /usr/local/bin/oras && \
     rm -f /tmp/oras.tar.gz
 
-COPY pyproject.toml ./
+COPY pyproject.toml uv.lock ./
 COPY src ./src
 
 # Optional in-process embeddings support. When LOCAL_EMBEDDINGS=true the image
-# includes sentence-transformers + torch and can pre-download model weights.
+# includes sentence-transformers + CPU-only torch and pre-downloads model weights.
+# torch comes from the CPU wheel index pinned in uv.lock ([tool.uv.sources]).
 ARG LOCAL_EMBEDDINGS=false
 ARG EMBEDDINGS_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 
-# PyTorch wheel index for local embeddings. The default CPU-only index avoids pulling
-# several GB of CUDA libraries; set it to e.g. https://download.pytorch.org/whl/cu124
-# for GPU nodes.
-ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
-
-# Install the package and its dependencies into the system interpreter.
-RUN if [ "$LOCAL_EMBEDDINGS" = "true" ]; then \
-      uv pip install --system --no-cache --index-url "${TORCH_INDEX_URL}" "torch>=2.4,<3" && \
-      uv pip install --system --no-cache ".[local-embeddings]"; \
-    else \
-      uv pip install --system --no-cache .; \
-    fi
+# Install the package and its exact locked dependencies into the system
+# interpreter. --frozen installs what uv.lock (tested in CI) says, never a fresh
+# resolution: an unpinned rebuild once picked up opentelemetry-api 1.46.0 and
+# shipped an image whose every request returned 500.
+ENV UV_PROJECT_ENVIRONMENT=/usr/local \
+    UV_COMPILE_BYTECODE=0 \
+    UV_LINK_MODE=copy
+RUN if [ "$LOCAL_EMBEDDINGS" = "true" ]; then EXTRAS="--extra local-embeddings"; else EXTRAS=""; fi; \
+    uv sync --frozen --no-cache --no-dev --no-editable $EXTRAS
 
 # Pre-download the configured local model so the container starts without
 # reaching Hugging Face at runtime. The weights live at /models and are
