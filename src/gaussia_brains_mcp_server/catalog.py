@@ -22,7 +22,6 @@ from loguru import logger
 
 from gaussia_brains_mcp_server.client import registry_client, repo_path
 from gaussia_brains_mcp_server.config import Settings, SignaturePolicy
-from gaussia_brains_mcp_server.repo import expand_namespace
 from gaussia_brains_mcp_server.signatures import get_signature_verifier
 
 
@@ -264,9 +263,7 @@ class Catalog:
         """
         settings = self._settings()
         try:
-            namespace = expand_namespace(
-                namespace, registry_default=settings.registry_default
-            )
+            namespace = settings.expand_namespace(namespace)
         except ValueError:
             pass
         client = self._client()
@@ -353,17 +350,12 @@ class Catalog:
     ) -> dict[str, Any]:
         """Resolve *ref* and attach a ``kind=brain`` entry to its namespace index."""
         from gaussia_brains_mcp_server.cache import split_reference
-        from gaussia_brains_mcp_server.repo import parse_brain_ref
 
         settings = self._settings()
         expanded = settings.expand_brain_ref(ref)
         reference, parsed_tag = split_reference(expanded)
         tag = tag or parsed_tag
-        brain_ref = parse_brain_ref(
-            ref,
-            registry_default=settings.registry_default,
-            namespace_default=settings.registry_namespace_brains,
-        )
+        brain_ref = settings.parse_brain_ref(ref)
         namespace = f"{brain_ref.registry}/{brain_ref.namespace}"
 
         client = self._client()
@@ -393,17 +385,12 @@ class Catalog:
     async def unpublish(self, ref: str, *, tag: str | None = None) -> dict[str, Any]:
         """Detach the index entry advertised for ``ref:tag`` from its namespace index."""
         from gaussia_brains_mcp_server.cache import split_reference
-        from gaussia_brains_mcp_server.repo import parse_brain_ref
 
         settings = self._settings()
         expanded = settings.expand_brain_ref(ref)
         reference, parsed_tag = split_reference(expanded)
         tag = tag or parsed_tag
-        brain_ref = parse_brain_ref(
-            ref,
-            registry_default=settings.registry_default,
-            namespace_default=settings.registry_namespace_brains,
-        )
+        brain_ref = settings.parse_brain_ref(ref)
         namespace = f"{brain_ref.registry}/{brain_ref.namespace}"
 
         client = self._client()
@@ -439,10 +426,8 @@ class Catalog:
         """
         settings = self._settings()
         if namespace or not refs:
-            namespace = expand_namespace(
-                namespace
-                or f"{settings.registry_default.rstrip('/')}/{settings.registry_namespace_brains}",
-                registry_default=settings.registry_default,
+            namespace = settings.expand_namespace(
+                namespace or settings.default_brain_source()
             )
         results: list[dict[str, Any]] = []
 

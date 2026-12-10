@@ -61,8 +61,13 @@ GBMS_CATALOG_NAMESPACES='["registry.alquimia.ai/brains"]'
 GBMS_ALLOWED_SOURCES='["registry.alquimia.ai/brains"]'
 
 # Default registry used to expand short refs like brains/name:tag
-GBMS_REGISTRY_DEFAULT=registry.alquimia.ai
+GBMS_REGISTRY_DEFAULT=registry.alquimia.ai   # host[:port] only, no path
 GBMS_REGISTRY_NAMESPACE_BRAINS=brains
+# Optional base path under the default host (falls back to ALQUIMIA_OCI_REGISTRY_PREFIX).
+# With GBMS_REGISTRY_PREFIX=alquimia/production and GBMS_REGISTRY_NAMESPACE_BRAINS=brain,
+# brain/x expands to registry.alquimia.ai/alquimia/production/brain/x:latest, and the default
+# catalog and allow-list become registry.alquimia.ai/alquimia/production/brain.
+GBMS_REGISTRY_PREFIX=
 
 # Discovery reads the namespace index anchor (<ns>/index:v1) in one call.
 # Seconds a listing is reused (publish/unpublish here invalidate it; 0 = always read)
@@ -142,7 +147,7 @@ To run locally without auth, set both `GBMS_AUTH_ENABLED=false` and `GBMS_ALLOW_
 
 ## REST API
 
-All brain-reference parameters accept short forms such as `brains/my-brain:latest` and expand them using `GBMS_REGISTRY_DEFAULT` and `GBMS_REGISTRY_NAMESPACE_BRAINS`.
+All brain-reference parameters accept short forms such as `brains/my-brain:latest` and expand them using `GBMS_REGISTRY_DEFAULT`, `GBMS_REGISTRY_PREFIX` and `GBMS_REGISTRY_NAMESPACE_BRAINS`.
 
 | Method | Path | Scope | Description |
 |--------|------|-------|-------------|
