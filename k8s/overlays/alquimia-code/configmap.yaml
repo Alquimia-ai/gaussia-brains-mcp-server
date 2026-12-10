@@ -11,6 +11,8 @@ data:
   GBMS_CATALOG_NAMESPACES: '["oras-registry.alquimia-platform.svc.cluster.local:5000/brains", "registry.alquimia.ai/brains"]'
   GBMS_ALLOWED_SOURCES: '["oras-registry.alquimia-platform.svc.cluster.local:5000/brains", "registry.alquimia.ai/brains"]'
   GBMS_REGISTRY_DEFAULT: oras-registry.alquimia-platform.svc.cluster.local:5000
+  # No base path on the in-cluster registry (matches the platform's ALQUIMIA_OCI_REGISTRY_PREFIX).
+  GBMS_REGISTRY_PREFIX: ""
   # Per-host credentials for both registries (Secret gaussia-brains-mcp-server-registries).
   GBMS_REGISTRY_CONFIG: /var/docker-config/config.json
   GBMS_ORAS_INSECURE: "false"

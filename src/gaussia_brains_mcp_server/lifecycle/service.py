@@ -106,7 +106,6 @@ from gaussia_brains_mcp_server.lifecycle.workstore import (
     tag_for_branch,
     validate_default_tag,
 )
-from gaussia_brains_mcp_server.repo import parse_brain_ref
 from gaussia_brains_mcp_server.search import SearchInputError, search_brain
 
 MAX_PAGE = 200
@@ -418,11 +417,7 @@ class LifecycleService:
     def repository(self, brain_ref: str) -> tuple[str, str | None]:
         """``(registry/namespace/name, tag-or-None)`` for a brain reference."""
         try:
-            parsed = parse_brain_ref(
-                brain_ref,
-                registry_default=self.settings.registry_default,
-                namespace_default=self.settings.registry_namespace_brains,
-            )
+            parsed = self.settings.parse_brain_ref(brain_ref)
         except ValueError as exc:
             raise LifecycleError(USAGE, f"invalid brain reference: {exc}") from exc
         if parsed.digest:

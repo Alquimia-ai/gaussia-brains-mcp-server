@@ -227,7 +227,7 @@ Restricting *which* agents use *which* brains is the platform's job, when it con
 
 ### 5.4 Source allow-list
 
-Headless means callers name references. To keep the server from pulling from any registry on the internet, `GBMS_ALLOWED_SOURCES` lists the `registry/namespace` prefixes it may serve. It defaults to `GBMS_CATALOG_NAMESPACES`, which in turn defaults to `{GBMS_REGISTRY_DEFAULT}/{GBMS_REGISTRY_NAMESPACE_BRAINS}` (`registry.alquimia.ai/brains`). When no defaults can be inferred, every brain is refused and a startup problem is reported (fail closed).
+Headless means callers name references. To keep the server from pulling from any registry on the internet, `GBMS_ALLOWED_SOURCES` lists the `registry/namespace` prefixes it may serve. It defaults to `GBMS_CATALOG_NAMESPACES`, which in turn defaults to `{GBMS_REGISTRY_DEFAULT}/{GBMS_REGISTRY_PREFIX}/{GBMS_REGISTRY_NAMESPACE_BRAINS}` (`registry.alquimia.ai/brains` with no prefix). When no defaults can be inferred, every brain is refused and a startup problem is reported (fail closed).
 
 ### 5.5 Getting tokens
 
@@ -298,7 +298,7 @@ Keyless publisher signatures make pyboltzmann's trust root optional for many pub
 
 ### 7.1 REST
 
-`GET /v1/brains?namespace=<registry/ns>&cursor=&limit=` (scope `brains:catalog`) reads each namespace's index and returns entries. Brain-reference parameters accept short forms such as `brains/my-brain:latest`, which are expanded using `GBMS_REGISTRY_DEFAULT` and `GBMS_REGISTRY_NAMESPACE_BRAINS`.
+`GET /v1/brains?namespace=<registry/ns>&cursor=&limit=` (scope `brains:catalog`) reads each namespace's index and returns entries. Brain-reference parameters accept short forms such as `brains/my-brain:latest`, which are expanded using `GBMS_REGISTRY_DEFAULT`, `GBMS_REGISTRY_PREFIX` and `GBMS_REGISTRY_NAMESPACE_BRAINS`.
 
 ```json
 {
@@ -383,8 +383,9 @@ Scoring, tokenization and tie-breaking are unchanged from core, so the same brai
 | `GBMS_HOST` / `GBMS_PORT` / `GBMS_MCP_PATH` | `0.0.0.0` / `8000` / `/mcp` | One listener |
 | `GBMS_MCP_TRANSPORT` | `streamable-http` | or `stdio` |
 | `GBMS_STDIO_BRAIN` / `GBMS_STDIO_BEARER_TOKEN` | — | stdio mode |
-| `GBMS_REGISTRY_DEFAULT` | `registry.alquimia.ai` | Default registry for short refs |
-| `GBMS_REGISTRY_NAMESPACE_BRAINS` | `brains` | Default publishing namespace for short refs |
+| `GBMS_REGISTRY_DEFAULT` | `registry.alquimia.ai` | Default registry host (`host[:port]`, no path) for short refs. A value with a path is split: the path becomes the prefix and a startup warning is logged |
+| `GBMS_REGISTRY_PREFIX` | _(empty)_ | Base path under the default host (`alquimia/production`), as in alquimia-core#350. Put in front of the brain namespace and of short refs without a host, so brains live at `<host>/<prefix>/<namespace>/<repo>:<tag>`. Falls back to `ALQUIMIA_OCI_REGISTRY_PREFIX`. Empty keeps the old layout |
+| `GBMS_REGISTRY_NAMESPACE_BRAINS` | `brains` | Default publishing namespace for short refs, relative to the prefix (not prefixed twice if it already starts with it) |
 | `GBMS_CATALOG_NAMESPACES` | `[]` → `{registry}/{namespace}` | Namespaces whose index is listed |
 | `GBMS_ALLOWED_SOURCES` | `[]` → catalog namespaces | Where brains may be served from |
 | `GBMS_SIGNATURE_POLICY` | `off` | `off` · `warn` · `required` |

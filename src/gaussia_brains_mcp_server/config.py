@@ -2,7 +2,10 @@
 
 Every variable carries the ``GBMS_`` prefix. The service deliberately reads no
 ``ALQUIMIA_*`` / ``BRAIN_*`` runtime variables and no SPIFFE settings: it has
-its own configuration surface and its own lifecycle.
+its own configuration surface and its own lifecycle. The one exception is
+``ALQUIMIA_OCI_REGISTRY_PREFIX``, read only as a fallback for
+``GBMS_REGISTRY_PREFIX`` so a pod sharing the platform's environment publishes
+under the same registry base path.
 
 Nested values (the trusted issuer list) are given as JSON, e.g.::
 
@@ -20,10 +23,21 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from gaussia_brains_mcp_server.repo import BrainRef
 
 #: JOSE algorithms never accepted, whatever an issuer entry says. ``none`` is
 #: unsigned; HS* would need a secret shared with every issuer, which defeats
@@ -165,6 +179,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     # ── Server ───────────────────────────────────────────────────────────
@@ -190,11 +205,79 @@ class Settings(BaseSettings):
     stdio_bearer_token: SecretStr | None = None
 
     # ── Registry defaults for short brain refs ───────────────────────────
-    #: Default registry host used when a brain reference does not include one
-    #: (e.g. ``brains/my-brain:latest`` expands to ``registry.alquimia.ai/brains/my-brain:latest``).
+    #: Default registry host (``host[:port]``, no path) used when a brain
+    #: reference does not include one (e.g. ``brains/my-brain:latest`` expands
+    #: to ``registry.alquimia.ai/brains/my-brain:latest``). A value with a path
+    #: is split: the path becomes :attr:`registry_prefix` (unless one is set)
+    #: and a startup warning is logged.
     registry_default: str = "registry.alquimia.ai"
-    #: Default publishing namespace for short brain references.
+    #: Base path under :attr:`registry_default` (``alquimia/production``). It
+    #: goes in front of the brain namespace and of short refs, so brains live
+    #: at ``<host>/<prefix>/<namespace>/<repo>:<tag>``. Empty keeps the old
+    #: layout. Falls back to ``ALQUIMIA_OCI_REGISTRY_PREFIX`` (alquimia-core#350).
+    registry_prefix: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "GBMS_REGISTRY_PREFIX", "ALQUIMIA_OCI_REGISTRY_PREFIX", "registry_prefix"
+        ),
+    )
+    #: Default publishing namespace for short brain references, relative to
+    #: :attr:`registry_prefix` (a value already starting with the prefix is not
+    #: prefixed twice).
     registry_namespace_brains: str = "brains"
+
+    #: Path that was split off ``GBMS_REGISTRY_DEFAULT`` (startup warning).
+    _registry_default_path: str = PrivateAttr(default="")
+
+    @model_validator(mode="after")
+    def _split_registry_default_path(self) -> Settings:
+        """Move a path in ``registry_default`` into ``registry_prefix``.
+
+        Several code paths use ``registry_default`` as a bare host, so a value
+        like ``host/alquimia/production`` is split into host + prefix. An
+        explicitly configured prefix wins over the path.
+        """
+        self.registry_prefix = self.registry_prefix.strip().strip("/")
+        host, sep, path = self.registry_default.strip().rstrip("/").partition("/")
+        if sep:
+            self.registry_default = host
+            self._registry_default_path = path.strip("/")
+            if not self.registry_prefix:
+                self.registry_prefix = self._registry_default_path
+        return self
+
+    def effective_namespace_brains(self) -> str:
+        """The brain namespace under the registry base path (``<prefix>/<ns>``)."""
+        from gaussia_brains_mcp_server.repo import join_prefix
+
+        return join_prefix(self.registry_prefix, self.registry_namespace_brains)
+
+    def default_brain_source(self) -> str:
+        """``<registry_default>/<prefix>/<namespace>``: where short refs land."""
+        return (
+            f"{self.registry_default.rstrip('/')}/{self.effective_namespace_brains()}"
+        )
+
+    def parse_brain_ref(self, ref: str) -> BrainRef:
+        """Parse *ref*, expanding short forms with the configured defaults."""
+        from gaussia_brains_mcp_server.repo import parse_brain_ref
+
+        return parse_brain_ref(
+            ref,
+            registry_default=self.registry_default,
+            namespace_default=self.registry_namespace_brains,
+            registry_prefix=self.registry_prefix,
+        )
+
+    def expand_namespace(self, namespace: str) -> str:
+        """Expand a short namespace (``brains``) to ``<host>/<prefix>/brains``."""
+        from gaussia_brains_mcp_server.repo import expand_namespace
+
+        return expand_namespace(
+            namespace,
+            registry_default=self.registry_default,
+            registry_prefix=self.registry_prefix,
+        )
 
     # ── Discovery (namespace indexes) ────────────────────────────────────
     #: ``registry/namespace`` pairs whose index (``<ns>/index:v1``) is listed.
@@ -214,24 +297,18 @@ class Settings(BaseSettings):
         """Return configured catalog namespaces, defaulting to the brain namespace."""
         if self.catalog_namespaces:
             return [s.rstrip("/") for s in self.catalog_namespaces]
-        return [f"{self.registry_default.rstrip('/')}/{self.registry_namespace_brains}"]
+        return [self.default_brain_source()]
 
     def effective_sources(self) -> list[str]:
         sources = self.allowed_sources or self.catalog_namespaces
         if sources:
             return [s.rstrip("/") for s in sources]
-        return [f"{self.registry_default.rstrip('/')}/{self.registry_namespace_brains}"]
+        return [self.default_brain_source()]
 
     def source_allowed(self, reference: str) -> bool:
         """Whether *reference* (``registry/ns/repo``, no tag) is in an allowed source."""
-        from gaussia_brains_mcp_server.repo import parse_brain_ref
-
         try:
-            expanded = parse_brain_ref(
-                reference,
-                registry_default=self.registry_default,
-                namespace_default=self.registry_namespace_brains,
-            )
+            expanded = self.parse_brain_ref(reference)
             candidates = {reference, expanded.reference}
         except ValueError:
             candidates = {reference}
@@ -243,13 +320,7 @@ class Settings(BaseSettings):
 
     def expand_brain_ref(self, ref: str) -> str:
         """Expand a short reference using the configured registry defaults."""
-        from gaussia_brains_mcp_server.repo import parse_brain_ref
-
-        return parse_brain_ref(
-            ref,
-            registry_default=self.registry_default,
-            namespace_default=self.registry_namespace_brains,
-        ).target
+        return self.parse_brain_ref(ref).target
 
     # ── Brain cache ──────────────────────────────────────────────────────
     cache_ttl_seconds: float = Field(default=300.0, ge=0)
@@ -455,6 +526,17 @@ class Settings(BaseSettings):
         if not self.registry_default:
             problems.append(
                 "GBMS_REGISTRY_DEFAULT is empty: short brain refs cannot be expanded"
+            )
+        if self._registry_default_path:
+            used = (
+                "used as GBMS_REGISTRY_PREFIX"
+                if self.registry_prefix == self._registry_default_path
+                else f"ignored: GBMS_REGISTRY_PREFIX={self.registry_prefix!r} is set"
+            )
+            problems.append(
+                f"GBMS_REGISTRY_DEFAULT contains a path ({self._registry_default_path!r}, "
+                f"{used}); set it to the bare host {self.registry_default!r} and put the "
+                "base path in GBMS_REGISTRY_PREFIX"
             )
         if not self.registry_namespace_brains:
             problems.append(

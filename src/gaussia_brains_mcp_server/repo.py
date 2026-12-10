@@ -19,6 +19,28 @@ def _looks_like_registry(part: str) -> bool:
     return "." in part or ":" in part or part == "localhost"
 
 
+def _has_prefix(namespace: str, prefix: str) -> bool:
+    return namespace == prefix or namespace.startswith(prefix + "/")
+
+
+def join_prefix(prefix: str, namespace: str) -> str:
+    """Put the registry base path *prefix* in front of *namespace*.
+
+    A namespace that already starts with the prefix is returned unchanged, so a
+    value configured with the full path (``alquimia/production/brain``) keeps
+    working. An empty prefix returns *namespace* as is.
+    """
+    prefix = prefix.strip("/")
+    namespace = namespace.strip("/")
+    if not prefix:
+        return namespace
+    if not namespace:
+        return prefix
+    if _has_prefix(namespace, prefix):
+        return namespace
+    return f"{prefix}/{namespace}"
+
+
 @dataclass(frozen=True)
 class BrainRef:
     """Parsed OCI reference for a Boltzmann brain.
@@ -35,7 +57,9 @@ class BrainRef:
 
     A leading ``brains/`` is treated as the publishing namespace when no
     registry is present, e.g. ``brains/my-brain:latest`` becomes
-    ``<registry_default>/brains/my-brain:latest``.
+    ``<registry_default>/brains/my-brain:latest``. With a registry base path
+    prefix it goes in front of the namespace:
+    ``<registry_default>/<prefix>/brains/my-brain:latest``.
     """
 
     registry: str
@@ -72,8 +96,15 @@ def parse_brain_ref(
     *,
     registry_default: str = "registry.alquimia.ai",
     namespace_default: str = "brains",
+    registry_prefix: str = "",
 ) -> BrainRef:
     """Parse *ref* into a full brain reference, expanding short forms.
+
+    *registry_prefix* is a base path under *registry_default*
+    (``alquimia/production``). It is put in front of the namespace of short
+    refs that name no host (``name``, ``ns/name``) and of refs on
+    *registry_default* that use the default namespace (``host/name``); refs
+    already under the prefix, and refs on any other host, are not changed.
 
     Examples::
 
@@ -108,21 +139,38 @@ def parse_brain_ref(
     if not parts:
         raise ValueError(f"empty brain reference: {original!r}")
 
-    if len(parts) == 1:
+    prefix = registry_prefix.strip("/")
+    hostless = not _looks_like_registry(parts[0])
+
+    if (
+        prefix
+        and hostless
+        and len(parts) > 2
+        and _has_prefix("/".join(parts[:-1]), prefix)
+    ):
+        # "<prefix>/ns/name": a short ref already written with the base path.
+        registry = registry_default
+        namespace = "/".join(parts[:-1])
+        name = parts[-1]
+    elif len(parts) == 1:
         # "name" or "name:tag" -> use default registry and namespace
         registry = registry_default
-        namespace = namespace_default
+        namespace = join_prefix(prefix, namespace_default)
         name = parts[0]
     elif len(parts) == 2:
         first = parts[0]
-        if _looks_like_registry(first):
+        if not hostless:
             registry = first
-            namespace = namespace_default
+            namespace = (
+                join_prefix(prefix, namespace_default)
+                if first == registry_default
+                else namespace_default
+            )
             name = parts[1]
         else:
             # "namespace/name" or "brains/name"
             registry = registry_default
-            namespace = first
+            namespace = join_prefix(prefix, first)
             name = parts[1]
     elif len(parts) == 3:
         registry = parts[0]
@@ -151,6 +199,7 @@ def expand_brain_ref(
     *,
     registry_default: str = "registry.alquimia.ai",
     namespace_default: str = "brains",
+    registry_prefix: str = "",
 ) -> str:
     """Expand a short brain reference to a full ``registry/namespace/name:tag``.
 
@@ -161,6 +210,7 @@ def expand_brain_ref(
         ref,
         registry_default=registry_default,
         namespace_default=namespace_default,
+        registry_prefix=registry_prefix,
     ).target
 
 
@@ -168,10 +218,14 @@ def expand_namespace(
     namespace: str,
     *,
     registry_default: str = "registry.alquimia.ai",
+    registry_prefix: str = "",
 ) -> str:
     """Expand a short namespace like ``brains`` to ``registry.alquimia.ai/brains``.
 
-    A namespace that already starts with a registry host is returned unchanged.
+    With *registry_prefix* the base path goes in front of a short namespace
+    (``brains`` -> ``registry.alquimia.ai/<prefix>/brains``) unless it is already
+    there. A namespace that already starts with a registry host is returned
+    unchanged.
     """
     namespace = namespace.strip().rstrip("/")
     if not namespace:
@@ -179,4 +233,4 @@ def expand_namespace(
     parts = namespace.split("/")
     if _looks_like_registry(parts[0]):
         return namespace
-    return f"{registry_default.rstrip('/')}/{namespace}"
+    return f"{registry_default.rstrip('/')}/{join_prefix(registry_prefix, namespace)}"

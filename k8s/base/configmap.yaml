@@ -10,7 +10,10 @@ data:
   # Where brains may come from. Empty fails closed.
   GBMS_CATALOG_NAMESPACES: '["registry.alquimia.ai/brains"]'
   GBMS_ALLOWED_SOURCES: '["registry.alquimia.ai/brains"]'
+  # Host only. Brains live at <default>/<prefix>/<namespace>/<repo>:<tag>; an empty prefix
+  # keeps <default>/<namespace>/... Keep the prefix in step with ALQUIMIA_OCI_REGISTRY_PREFIX.
   GBMS_REGISTRY_DEFAULT: registry.alquimia.ai
+  GBMS_REGISTRY_PREFIX: ""
   GBMS_REGISTRY_NAMESPACE_BRAINS: brains
   GBMS_CACHE_MAX_BRAINS: "4"
   # Signing and governance are out of scope for now: publisher signatures off, and new brains

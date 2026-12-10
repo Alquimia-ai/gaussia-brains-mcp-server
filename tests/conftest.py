@@ -18,11 +18,11 @@ ISSUER = "https://idp.example.com/realms/acme"
 
 @pytest.fixture(autouse=True)
 def _isolated_settings(monkeypatch: pytest.MonkeyPatch):
-    """No ambient GBMS_* variables or .env leak into a test."""
+    """No ambient GBMS_* variables (or the one ALQUIMIA_* fallback) or .env leak in."""
     import os
 
     for name in list(os.environ):
-        if name.startswith("GBMS_"):
+        if name.startswith("GBMS_") or name == "ALQUIMIA_OCI_REGISTRY_PREFIX":
             monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(os.path.dirname(__file__))
     get_settings.cache_clear()
